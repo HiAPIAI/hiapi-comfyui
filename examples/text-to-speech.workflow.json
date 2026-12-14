@@ -1,5 +1,5 @@
 {
-  "id": "d5783320-1583-422a-9295-48bd587a5a5f",
+  "id": "ed67816f-d006-419e-9841-a4f7b671b715",
   "revision": 0,
   "last_node_id": 2,
   "last_link_id": 1,
@@ -13,7 +13,7 @@
       ],
       "size": [
         400,
-        570
+        546
       ],
       "flags": {},
       "order": 0,
@@ -22,15 +22,6 @@
         "Node name for S&R": "HiAPITask"
       },
       "inputs": [
-        {
-          "localized_name": "api_key",
-          "name": "api_key",
-          "type": "STRING",
-          "widget": {
-            "name": "api_key"
-          },
-          "link": null
-        },
         {
           "localized_name": "model",
           "name": "model",
@@ -119,7 +110,6 @@
         }
       ],
       "widgets_values": [
-        "",
         "qwen-audio-3.1-tts-flash",
         "HiAPI turns one API key into image, video and audio.",
         "{\n  \"language\": \"English\",\n  \"voice\": \"Emily_v3.1\"\n}",
@@ -128,7 +118,6 @@
         -2
       ],
       "widgets_values_named": {
-        "api_key": "",
         "model": "qwen-audio-3.1-tts-flash",
         "prompt": "HiAPI turns one API key into image, video and audio.",
         "params_json": "{\n  \"language\": \"English\",\n  \"voice\": \"Emily_v3.1\"\n}",

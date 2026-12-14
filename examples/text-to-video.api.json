@@ -1,7 +1,6 @@
 {
   "1": {
     "inputs": {
-      "api_key": "",
       "model": "seedance-2.0-mini",
       "prompt": "a paper boat drifting down a rain puddle, slow pan, cinematic",
       "params_json": "{\n  \"resolution\": \"480p\",\n  \"duration\": 5,\n  \"aspect_ratio\": \"16:9\",\n  \"generate_audio\": false\n}",

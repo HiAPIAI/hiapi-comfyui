@@ -316,6 +316,9 @@ class NodeShapeTests(unittest.TestCase):
     def test_task_node_contract(self):
         spec = nodes.HiAPITask.INPUT_TYPES()
         self.assertIn("model", spec["required"])
+        # The key must never be a node input: it would land in the workflow.
+        self.assertNotIn("api_key", spec["required"])
+        self.assertNotIn("api_key", spec.get("optional", {}))
         self.assertIn("image", spec["optional"])
         self.assertEqual(set(nodes.HiAPITask.RETURN_NAMES), {"output_url", "image", "video", "audio", "task_id"})
         models = spec["required"]["model"][0]
@@ -334,7 +337,7 @@ class NodeShapeTests(unittest.TestCase):
 
     def test_get_result_node_contract(self):
         spec = nodes.HiAPIGetTaskResult.INPUT_TYPES()
-        self.assertEqual(set(spec["required"]), {"api_key", "task_id", "wait_timeout_seconds"})
+        self.assertEqual(set(spec["required"]), {"task_id", "wait_timeout_seconds"})
         self.assertEqual(nodes.HiAPIGetTaskResult.RETURN_NAMES, nodes.HiAPITask.RETURN_NAMES)
 
 

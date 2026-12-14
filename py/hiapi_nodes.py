@@ -47,16 +47,9 @@ VIDEO_TYPE = "VIDEO" if media.has_video_type() else "STRING"
 OUTPUT_TYPES = ("STRING", "IMAGE", VIDEO_TYPE, "AUDIO", "STRING")
 OUTPUT_NAMES = ("output_url", "image", "video", "audio", "task_id")
 
-API_KEY_INPUT = (
-    "STRING",
-    {
-        "default": "",
-        "multiline": False,
-        "tooltip": "HiAPI API key. Leave empty to use the HIAPI_API_KEY environment variable.",
-    },
-)
-
-API_KEY_DOC = "Optional here too: an empty field falls back to HIAPI_API_KEY."
+# The API key is not a node input on purpose: anything on a node ends up in the
+# saved workflow and in generated PNG/MP4 metadata. It is read from the
+# HIAPI_API_KEY environment variable or from ComfyUI's settings.
 
 
 # --------------------------------------------------------------------------
@@ -432,7 +425,6 @@ class HiAPITask:
                 break
         return {
             "required": {
-                "api_key": API_KEY_INPUT,
                 "model": (
                     models,
                     {
@@ -478,11 +470,11 @@ class HiAPITask:
     CATEGORY = CATEGORY
     DESCRIPTION = "Generate an image, video or audio clip through HiAPI's unified async task API."
 
-    def run(self, api_key, model, prompt, params_json, seed, wait_timeout_seconds,
+    def run(self, model, prompt, params_json, seed, wait_timeout_seconds,
             image=None, unique_id=None, prompt_graph=None):
         node_id = unique_id
         try:
-            key = resolve_api_key(api_key)
+            key = resolve_api_key()
             client = HiAPIClient(key)
             params = _parse_params(params_json)
             inputs = build_inputs(client, model, prompt, params, seed, image, node_id)
@@ -505,7 +497,6 @@ class HiAPIGetTaskResult:
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "api_key": API_KEY_INPUT,
                 "task_id": (
                     "STRING",
                     {"default": "", "multiline": False,
@@ -527,12 +518,12 @@ class HiAPIGetTaskResult:
     CATEGORY = CATEGORY
     DESCRIPTION = "Fetch an existing HiAPI task by id (for runs that timed out or were cancelled)."
 
-    def run(self, api_key, task_id, wait_timeout_seconds=WAIT_AUTO, unique_id=None, prompt_graph=None):
+    def run(self, task_id, wait_timeout_seconds=WAIT_AUTO, unique_id=None, prompt_graph=None):
         task_id = (task_id or "").strip()
         try:
             if not task_id:
                 raise HiAPIError("task_id is empty; copy it from the HiAPI Task node or the dashboard.", code="missing_task_id")
-            client = HiAPIClient(resolve_api_key(api_key))
+            client = HiAPIClient(resolve_api_key())
             data, _elapsed = _wait(client, task_id, _resolve_wait_seconds(wait_timeout_seconds), unique_id)
             if data is None:
                 return ("", None, None, None, task_id)

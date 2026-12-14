@@ -1,5 +1,5 @@
 {
-  "id": "59d60b85-2155-495e-ad18-27878839246d",
+  "id": "e79950a8-11b1-4cfc-aa43-7f7a67c07c3d",
   "revision": 0,
   "last_node_id": 2,
   "last_link_id": 1,
@@ -13,7 +13,7 @@
       ],
       "size": [
         400,
-        570
+        546
       ],
       "flags": {},
       "order": 0,
@@ -22,15 +22,6 @@
         "Node name for S&R": "HiAPITask"
       },
       "inputs": [
-        {
-          "localized_name": "api_key",
-          "name": "api_key",
-          "type": "STRING",
-          "widget": {
-            "name": "api_key"
-          },
-          "link": null
-        },
         {
           "localized_name": "model",
           "name": "model",
@@ -119,7 +110,6 @@
         }
       ],
       "widgets_values": [
-        "",
         "seedance-2.0-mini",
         "a paper boat drifting down a rain puddle, slow pan, cinematic",
         "{\n  \"resolution\": \"480p\",\n  \"duration\": 5,\n  \"aspect_ratio\": \"16:9\",\n  \"generate_audio\": false\n}",
@@ -128,7 +118,6 @@
         -2
       ],
       "widgets_values_named": {
-        "api_key": "",
         "model": "seedance-2.0-mini",
         "prompt": "a paper boat drifting down a rain puddle, slow pan, cinematic",
         "params_json": "{\n  \"resolution\": \"480p\",\n  \"duration\": 5,\n  \"aspect_ratio\": \"16:9\",\n  \"generate_audio\": false\n}",

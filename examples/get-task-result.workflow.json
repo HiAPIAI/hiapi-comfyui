@@ -1,5 +1,5 @@
 {
-  "id": "6e4304e0-7a24-4dce-ae68-9700016638fa",
+  "id": "24d40114-babd-4111-8ceb-d03c337e042c",
   "revision": 0,
   "last_node_id": 2,
   "last_link_id": 1,
@@ -13,7 +13,7 @@
       ],
       "size": [
         289.044921875,
-        398
+        374
       ],
       "flags": {},
       "order": 0,
@@ -22,15 +22,6 @@
         "Node name for S&R": "HiAPIGetTaskResult"
       },
       "inputs": [
-        {
-          "localized_name": "api_key",
-          "name": "api_key",
-          "type": "STRING",
-          "widget": {
-            "name": "api_key"
-          },
-          "link": null
-        },
         {
           "localized_name": "task_id",
           "name": "task_id",
@@ -85,12 +76,10 @@
         }
       ],
       "widgets_values": [
-        "",
         "paste-a-hiapi-task-id-here",
         -2
       ],
       "widgets_values_named": {
-        "api_key": "",
         "task_id": "paste-a-hiapi-task-id-here",
         "wait_timeout_seconds": -2
       }

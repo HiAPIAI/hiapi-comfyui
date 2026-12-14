@@ -1,5 +1,5 @@
 {
-  "id": "cb704aa9-fe6e-439e-8b1e-280cb528f2bc",
+  "id": "9da4a539-07d8-4ebc-8722-514257e0c7b0",
   "revision": 0,
   "last_node_id": 3,
   "last_link_id": 2,
@@ -66,7 +66,7 @@
       ],
       "size": [
         400,
-        366
+        342
       ],
       "flags": {},
       "order": 1,
@@ -75,15 +75,6 @@
         "Node name for S&R": "HiAPITask"
       },
       "inputs": [
-        {
-          "localized_name": "api_key",
-          "name": "api_key",
-          "type": "STRING",
-          "widget": {
-            "name": "api_key"
-          },
-          "link": null
-        },
         {
           "localized_name": "model",
           "name": "model",
@@ -172,7 +163,6 @@
         }
       ],
       "widgets_values": [
-        "",
         "flux-2-klein-4b/image-to-image",
         "the same fox, now in a rainy neon city street at night",
         "{\n  \"resolution\": \"1 MP\",\n  \"aspect_ratio\": \"match_input_image\",\n  \"output_format\": \"png\"\n}",
@@ -181,7 +171,6 @@
         -2
       ],
       "widgets_values_named": {
-        "api_key": "",
         "model": "flux-2-klein-4b/image-to-image",
         "prompt": "the same fox, now in a rainy neon city street at night",
         "params_json": "{\n  \"resolution\": \"1 MP\",\n  \"aspect_ratio\": \"match_input_image\",\n  \"output_format\": \"png\"\n}",
@@ -244,7 +233,7 @@
       1,
       0,
       2,
-      6,
+      5,
       "IMAGE"
     ],
     [

@@ -1,7 +1,6 @@
 {
   "1": {
     "inputs": {
-      "api_key": "",
       "task_id": "paste-a-hiapi-task-id-here",
       "wait_timeout_seconds": -2
     },

@@ -1,5 +1,5 @@
 {
-  "id": "83c2b057-fb3f-4d36-89a5-86c6b5ffacdd",
+  "id": "12267a97-8615-42dc-a112-25040b899b86",
   "revision": 0,
   "last_node_id": 2,
   "last_link_id": 1,
@@ -13,7 +13,7 @@
       ],
       "size": [
         400,
-        366
+        342
       ],
       "flags": {},
       "order": 0,
@@ -22,15 +22,6 @@
         "Node name for S&R": "HiAPITask"
       },
       "inputs": [
-        {
-          "localized_name": "api_key",
-          "name": "api_key",
-          "type": "STRING",
-          "widget": {
-            "name": "api_key"
-          },
-          "link": null
-        },
         {
           "localized_name": "model",
           "name": "model",
@@ -119,7 +110,6 @@
         }
       ],
       "widgets_values": [
-        "",
         "flux-2-klein-4b/text-to-image",
         "a red fox sitting in fresh snow, photograph, soft overcast light",
         "{\n  \"resolution\": \"1 MP\",\n  \"aspect_ratio\": \"1:1\",\n  \"output_format\": \"png\"\n}",
@@ -128,7 +118,6 @@
         -2
       ],
       "widgets_values_named": {
-        "api_key": "",
         "model": "flux-2-klein-4b/text-to-image",
         "prompt": "a red fox sitting in fresh snow, photograph, soft overcast light",
         "params_json": "{\n  \"resolution\": \"1 MP\",\n  \"aspect_ratio\": \"1:1\",\n  \"output_format\": \"png\"\n}",

@@ -164,6 +164,13 @@ class CreateTaskTests(unittest.TestCase):
     def test_api_key_missing_or_from_environment(self):
         import os
 
+        from unittest import mock
+
+        from py import hiapi_config
+
+        patcher = mock.patch.object(hiapi_config, "stored_api_key", lambda: "")
+        patcher.start()
+        self.addCleanup(patcher.stop)
         os.environ.pop("HIAPI_API_KEY", None)
         with self.assertRaises(HiAPIError):
             resolve_api_key("")

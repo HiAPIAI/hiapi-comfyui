@@ -34,14 +34,18 @@ adds only `requests`.
 
 Create a key at <https://hiapi.ai/en/dashboard/api-keys>, then either
 
-* paste it into the node's `api_key` field (it is stored in the workflow — share carefully), or
-* export it once and leave the field empty:
+* open ComfyUI **Settings → HiAPI API key**, paste it and press Enter, or
+* export it once and restart ComfyUI:
 
   ```bash
   export HIAPI_API_KEY="hk-..."
   ```
 
-Both nodes read the variable, so a shared workflow can keep the field blank.
+The key is **never stored in a workflow or on a node**: the plugin writes it to
+`ComfyUI/user/hiapi/config.json` with `0600` permissions (the settings field clears itself right
+after saving) and reads it from there, or from `HIAPI_API_KEY`, which wins. That also means the
+key cannot end up in the PNG/MP4 metadata ComfyUI records, so `examples/` and screenshots are safe
+to share.
 
 ## Quick start: text to image
 
@@ -58,7 +62,6 @@ touching it. Press **HiAPI defaults** on the node to regenerate them after editi
 
 | Input | Type | Notes |
 | --- | --- | --- |
-| `api_key` | string | Empty = use `HIAPI_API_KEY`. |
 | `model` | dropdown | Online image / video / audio models, grouped by category (image → video → audio, alphabetical inside a group). |
 | `prompt` | text | Goes to the model's `prompt` field, or `text` for speech models. |
 | `params_json` | JSON text | Every other model parameter, e.g. `{"resolution": "1 MP", "aspect_ratio": "16:9"}`. Empty = schema defaults. Values here override the widgets. |
@@ -70,7 +73,6 @@ touching it. Press **HiAPI defaults** on the node to regenerate them after editi
 
 | Input | Type | Notes |
 | --- | --- | --- |
-| `api_key` | string | Same rules as above. |
 | `task_id` | string | The `task_id` output of a previous run (or the id from the HiAPI dashboard). |
 | `wait_timeout_seconds` | int | `-2` = auto (15 min), `-1` = wait until the task finishes, `0` = read the current state once. |
 
@@ -165,7 +167,7 @@ queues if a run is expensive.
 
 | Symptom | Fix |
 | --- | --- |
-| `HiAPI: No HiAPI API key` | Fill `api_key` or export `HIAPI_API_KEY`; restart ComfyUI after exporting. |
+| `HiAPI: No HiAPI API key` | Paste one in ComfyUI **Settings → HiAPI API key**, or export `HIAPI_API_KEY` and restart ComfyUI. |
 | `401 / 403` | Key is wrong or revoked — create a new one. |
 | `402` | Out of balance — top up at <https://hiapi.ai/en/dashboard>. |
 | `model … needs image_urls` | The model is image-to-image: wire an IMAGE into the `image` socket or set the field in `params_json`. |
@@ -186,6 +188,18 @@ Layout: `py/hiapi_api.py` (HTTP client), `py/hiapi_catalog.py` (model index),
 `py/hiapi_routes.py` (`GET /hiapi/models` for the frontend), `web/hiapi_task.js`
 (params defaults), `examples/` (ready-to-run workflows).
 
+## Before publishing
+
+```bash
+python -m unittest discover -s tests -t tests   # includes the "no key in the repo" checks
+comfy node validate
+```
+
+The suite fails if a `hk-…` key-looking string is in a shipped file, if the live `HIAPI_API_KEY`
+appears anywhere in the repository, or if an example workflow carries an `api_key` field. The
+screenshots under `docs/` are taken from a node that has no key field at all, so they can only
+leak a key if an old window is captured.
+
 ## Support
 
 * Docs: <https://hiapi.ai/en/docs>
@@ -203,12 +217,14 @@ HiAPI ComfyUI 插件只有两个节点：
 
 1. **HiAPI Task**：选模型（在线且为异步任务协议的图片/视频/音频模型），填 prompt，其余参数写在
    `params_json`（留空即用该模型的默认值，节点上的 **HiAPI defaults** 按钮可重新生成默认值），
-   接上 IMAGE 会自动上传并填进该模型的图片字段。输出 `output_url / image / video / audio / task_id`。
+   接上 IMAGE 会自动上传并填进该模型的**图片**字段（视频、音频 URL 字段不会自动填，需要写进
+   `params_json`）。输出 `output_url / image / video / audio / task_id`。
 2. **HiAPI Get Task Result**：用 `task_id` 把结果找回来，适合超时或手动取消之后。
 
 要点：
 
-- key 填节点里的 `api_key`，或设置环境变量 `HIAPI_API_KEY`（节点留空即读环境变量）。
+- key 不进节点、不进工作流：在 ComfyUI **设置 → HiAPI API key** 粘贴一次（存到
+  `ComfyUI/user/hiapi/config.json`，权限 600），或设置环境变量 `HIAPI_API_KEY`（优先）。
 - 一次运行只用一个幂等键，网络重试不会重复扣费；超时不算失败，会输出 `task_id`，之后用
   Get Task Result 取回。
 - 模型列表来自 https://hiapi.ai/docs/models.json（后台线程拉取，缓存 24 小时，离线用包里的快照），

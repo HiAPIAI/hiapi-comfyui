@@ -72,14 +72,24 @@ class TaskTimeout(HiAPIError):
 
 
 def resolve_api_key(value=None):
-    """Node widget wins; an empty widget falls back to HIAPI_API_KEY."""
-    key = (value or "").strip()
+    """Resolve the key without ever storing it in a workflow.
+
+    Order: the `HIAPI_API_KEY` environment variable, then whatever the user
+    saved in ComfyUI's settings (stored by the plugin in `user/hiapi/config.json`).
+    """
+    key = (value or os.environ.get(ENV_API_KEY) or "").strip()
     if not key:
-        key = (os.environ.get(ENV_API_KEY) or "").strip()
+        try:
+            from . import hiapi_config
+
+            key = hiapi_config.stored_api_key()
+        except Exception:  # pragma: no cover - config is best effort
+            key = ""
     if not key:
         raise HiAPIError(
-            f"No HiAPI API key. Put one in the node's api_key field or set the {ENV_API_KEY} "
-            f"environment variable (create a key at https://hiapi.ai/en/dashboard/api-keys).",
+            "No HiAPI API key. Set the HIAPI_API_KEY environment variable, or paste one into "
+            "ComfyUI Settings → HiAPI API key (it is stored outside your workflows). "
+            "Create a key at https://hiapi.ai/en/dashboard/api-keys.",
             code="missing_api_key",
         )
     return key

@@ -1,10 +1,16 @@
-"""HTTP routes for the HiAPI ComfyUI frontend helpers (read-only)."""
+"""HTTP routes for the HiAPI ComfyUI frontend helpers.
+
+- `GET  /hiapi/models`  – the model catalog the JS needs for params defaults
+- `GET  /hiapi/config`  – whether an API key is configured (never the key)
+- `POST /hiapi/config`  – save `{"api_key": "..."}` to user/hiapi/config.json
+"""
 
 from __future__ import annotations
 
 import logging
 
 from . import hiapi_catalog as catalog
+from . import hiapi_config as config
 
 LOGGER = logging.getLogger("hiapi.comfyui")
 
@@ -34,7 +40,7 @@ def _model_payload(model):
 
 
 def register_routes():
-    """Attach GET /hiapi/models to ComfyUI's server. Safe to call once."""
+    """Attach the plugin routes to ComfyUI's server. Safe to call once."""
     try:
         from aiohttp import web
         from server import PromptServer
@@ -50,5 +56,29 @@ def register_routes():
         models = [_model_payload(model) for model in catalog.selectable_models(catalog_now)]
         return web.json_response({"source": catalog.catalog_source(), "models": models})
 
-    LOGGER.info("[HiAPI] registered GET /hiapi/models")
+    @routes.get("/hiapi/config")
+    async def hiapi_config_get(_request):
+        return web.json_response(config.masked_status())
+
+    @routes.post("/hiapi/config")
+    async def hiapi_config_post(request):
+        try:
+            body = await request.json()
+        except Exception:
+            return web.json_response({"error": "expected a JSON body"}, status=400)
+        if not isinstance(body, dict) or "api_key" not in body:
+            return web.json_response({"error": "expected {\"api_key\": \"...\"}"}, status=400)
+        key = body.get("api_key")
+        if not isinstance(key, str):
+            return web.json_response({"error": "api_key must be a string"}, status=400)
+        if key.strip() and len(key.strip()) < 8:
+            return web.json_response({"error": "that does not look like a HiAPI API key"}, status=400)
+        try:
+            status = config.save_api_key(key)
+        except OSError as exc:
+            LOGGER.error("[HiAPI] could not save the API key: %s", exc)
+            return web.json_response({"error": f"could not write the config file: {exc}"}, status=500)
+        return web.json_response(status)
+
+    LOGGER.info("[HiAPI] registered /hiapi/models and /hiapi/config")
     return True

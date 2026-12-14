@@ -1,7 +1,6 @@
 {
   "1": {
     "inputs": {
-      "api_key": "",
       "model": "qwen-audio-3.1-tts-flash",
       "prompt": "HiAPI turns one API key into image, video and audio.",
       "params_json": "{\n  \"language\": \"English\",\n  \"voice\": \"Emily_v3.1\"\n}",
