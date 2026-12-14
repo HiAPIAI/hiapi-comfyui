@@ -40,9 +40,43 @@ function setQuietly(id, value) {
   }
 }
 
+// The key field is always empty (the key is not kept in settings), so show the
+// saved key as a mask in its placeholder — never the value itself.
+function applyMask(status) {
+  try {
+    const input = document.getElementById(KEY_SETTING);
+    if (!input) return;
+    const placeholder = status?.configured
+      ? status.source === "env"
+        ? "set from HIAPI_API_KEY"
+        : `hk-…${status.last4 || ""} (saved, click and paste to replace)`
+      : "hk-… paste your key here";
+    if (input.placeholder !== placeholder) input.placeholder = placeholder;
+  } catch (error) {
+    /* a masked hint is a nicety, never break the dialog over it */
+  }
+}
+
+let maskTimer = null;
+function watchSettingsDialog() {
+  try {
+    const observer = new MutationObserver(() => {
+      clearTimeout(maskTimer);
+      maskTimer = setTimeout(() => applyMask(lastStatus), 150);
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  } catch (error) {
+    /* older frontend: the placeholder simply stays empty */
+  }
+}
+
+let lastStatus = null;
+
 async function refreshStatus() {
   const status = await readStatus();
+  lastStatus = status;
   setQuietly(STATUS_SETTING, describe(status));
+  applyMask(status);
   return status;
 }
 
@@ -91,5 +125,6 @@ app.registerExtension({
       onChange: () => {},
     });
     await refreshStatus();
+    watchSettingsDialog();
   },
 });

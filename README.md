@@ -41,6 +41,8 @@ Create a key at <https://hiapi.ai/en/dashboard/api-keys>, then either
   export HIAPI_API_KEY="hk-..."
   ```
 
+![HiAPI API key in the settings panel](docs/hiapi-settings.png)
+
 The key is **never stored in a workflow or on a node**: the plugin writes it to
 `ComfyUI/user/hiapi/config.json` with `0600` permissions (the settings field clears itself right
 after saving) and reads it from there, or from `HIAPI_API_KEY`, which wins. That also means the
