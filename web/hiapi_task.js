@@ -91,9 +91,14 @@ function install(node) {
   }
 
   if (typeof node.addWidget === "function") {
-    node.addWidget("button", "HiAPI defaults", null, () => {
+    const button = node.addWidget("button", "HiAPI defaults", null, () => {
       Promise.resolve(loadCatalog()).then(() => syncParams(node, { force: true }));
     });
+    // A UI helper, not a node input: keep it out of workflows and /prompt.
+    if (button) {
+      button.serialize = false;
+      button.options = { ...(button.options || {}), serialize: false };
+    }
   }
 
   Promise.resolve(loadCatalog()).then(() => syncParams(node, { force: false }));
