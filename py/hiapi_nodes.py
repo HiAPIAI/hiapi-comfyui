@@ -1,0 +1,440 @@
+"""ComfyUI nodes: one node submits a HiAPI task, one fetches a task by id.
+
+Both nodes speak the same async task API (POST /v1/tasks, GET /v1/tasks/{id})
+and share the same output shape, so a workflow that timed out can pick its
+result up later without paying for a second generation.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+
+from . import hiapi_catalog as catalog
+from . import hiapi_media as media
+from .hiapi_api import (
+    HiAPIClient,
+    HiAPIError,
+    TaskTimeout,
+    error_text,
+    new_idempotency_key,
+    resolve_api_key,
+)
+
+LOGGER = logging.getLogger("hiapi.comfyui")
+
+CATEGORY = "HiAPI"
+POLL_INTERVAL_SECONDS = 5.0
+DEFAULT_WAIT_SECONDS = 900
+MAX_WAIT_SECONDS = 7200
+SEED_MAX = 0xFFFFFFFFFFFFFFFF
+
+SLOTS = {1: "image", 2: "video", 3: "audio"}
+
+VIDEO_TYPE = "VIDEO" if media.has_video_type() else "STRING"
+
+OUTPUT_TYPES = ("STRING", "IMAGE", VIDEO_TYPE, "AUDIO", "STRING")
+OUTPUT_NAMES = ("output_url", "image", "video", "audio", "task_id")
+
+API_KEY_INPUT = (
+    "STRING",
+    {
+        "default": "",
+        "multiline": False,
+        "tooltip": "HiAPI API key. Leave empty to use the HIAPI_API_KEY environment variable.",
+    },
+)
+
+API_KEY_DOC = "Optional here too: an empty field falls back to HIAPI_API_KEY."
+
+
+# --------------------------------------------------------------------------
+# helpers
+# --------------------------------------------------------------------------
+def _status(node_id, text):
+    """Status line on the node and in the ComfyUI log. Never fails a run."""
+    print(f"[HiAPI] {text}", flush=True)
+    if node_id is None:
+        return
+    try:
+        from server import PromptServer
+
+        PromptServer.instance.send_progress_text(text, node_id)
+    except Exception:
+        pass
+
+
+def _progress(node_id, value, maximum=100):
+    if node_id is None:
+        return
+    try:
+        from server import PromptServer
+
+        PromptServer.instance.send_sync("progress", {"value": int(value), "max": int(maximum), "node": str(node_id)})
+    except Exception:
+        pass
+
+
+def _stop_if_interrupted():
+    try:
+        import comfy.model_management as model_management
+
+        model_management.throw_exception_if_processing_interrupted()
+    except ImportError:
+        return
+
+
+def _is_interrupt(exc):
+    try:
+        import comfy.model_management as model_management
+
+        return isinstance(exc, model_management.InterruptProcessingException)
+    except Exception:
+        return False
+
+
+def _linked_outputs(prompt_graph, node_id):
+    """Which of image/video/audio sockets have a connection in this prompt.
+
+    Unknown graph means all of them, so nothing that is wired is left empty.
+    """
+    if not isinstance(prompt_graph, dict) or node_id is None:
+        return set(SLOTS.values())
+    linked = set()
+    for node in prompt_graph.values():
+        if not isinstance(node, dict):
+            continue
+        for value in (node.get("inputs") or {}).values():
+            if isinstance(value, list) and len(value) == 2 and str(value[0]) == str(node_id):
+                try:
+                    index = int(value[1])
+                except (TypeError, ValueError):
+                    continue
+                if index in SLOTS:
+                    linked.add(SLOTS[index])
+    return linked
+
+
+def _parse_params(params_json):
+    text = (params_json or "").strip()
+    if not text:
+        return {}
+    try:
+        value = json.loads(text)
+    except ValueError as exc:
+        raise HiAPIError(f"params_json is not valid JSON ({exc}). Leave it empty to use the model defaults.", code="bad_params")
+    if not isinstance(value, dict):
+        raise HiAPIError("params_json must be a JSON object, for example {\"resolution\": \"1 MP\"}.", code="bad_params")
+    return value
+
+
+def _check_enums(model, inputs):
+    """Catch a typo before it costs a request instead of after."""
+    fields = {str(f.get("name")): f for f in catalog.model_inputs(model)}
+    for name, value in inputs.items():
+        field = fields.get(name)
+        if not field or not field.get("enum") or value is None:
+            continue
+        allowed = [str(item) for item in field["enum"]]
+        values = value if isinstance(value, list) else [value]
+        for item in values:
+            if str(item) not in allowed:
+                raise HiAPIError(
+                    f"{name}={item!r} is not a valid value for {model}. "
+                    f"Allowed: {', '.join(allowed[:12])}{' ...' if len(allowed) > 12 else ''}",
+                    code="bad_params",
+                )
+
+
+def _missing_required(model, inputs):
+    missing = []
+    for field in catalog.model_inputs(model):
+        if not field.get("required"):
+            continue
+        name = str(field.get("name") or "")
+        value = inputs.get(name)
+        if value is None or value == "" or value == []:
+            missing.append(name)
+    return missing
+
+
+def _text_field(model):
+    names = {str(f.get("name")) for f in catalog.model_inputs(model)}
+    for candidate in ("prompt", "text"):
+        if candidate in names:
+            return candidate
+    return "prompt"
+
+
+def _uploaded_urls(client, image, node_id):
+    content = media.tensor_to_png_bytes(image)
+    if not content:
+        return None
+    _status(node_id, "uploading the input image to HiAPI")
+    return client.upload_image("comfyui_input.png", content, "image/png")
+
+
+def build_inputs(client, model, prompt, params, seed, image, node_id=None):
+    """Merge model defaults, the user's params_json, the prompt, seed and image."""
+    inputs = catalog.default_params(model)
+    inputs.update(params)
+
+    text_field = _text_field(model)
+    text = (prompt or "").strip()
+    if text and text_field not in inputs:
+        inputs[text_field] = text
+
+    fields = {str(f.get("name")): f for f in catalog.model_inputs(model)}
+    if "seed" in fields and "seed" not in inputs:
+        inputs["seed"] = int(seed)
+
+    if image is not None:
+        field = catalog.image_field(model)
+        if not field:
+            LOGGER.warning("[HiAPI] %s takes no image input; the wired IMAGE is ignored", model)
+        elif field in inputs and params.get(field):
+            LOGGER.info("[HiAPI] %s: keeping the %s value from params_json, not uploading the wired image", model, field)
+        else:
+            url = _uploaded_urls(client, image, node_id)
+            if url:
+                inputs[field] = [url] if str(fields[field].get("type")) == "string[]" else url
+
+    _check_enums(model, inputs)
+    missing = _missing_required(model, inputs)
+    if missing:
+        raise HiAPIError(
+            f"{model} needs {', '.join(missing)}. Wire an IMAGE input, fill it in params_json, "
+            f"or pick another model.",
+            code="missing_input",
+        )
+    return inputs
+
+
+def _result_urls(data):
+    outputs = data.get("output") or []
+    urls = []
+    for item in outputs:
+        if not isinstance(item, dict):
+            continue
+        url = item.get("url")
+        if isinstance(url, str) and url.startswith(("http://", "https://")):
+            urls.append((url, item.get("type")))
+    return urls
+
+
+def build_outputs(data, task_id, wanted=None, prefix="result"):
+    """(output_url, image, video, audio, task_id) from a finished task."""
+    wanted = set(SLOTS.values()) if wanted is None else set(wanted)
+    entries = _result_urls(data)
+    output_url = "\n".join(url for url, _ in entries)
+
+    image = video = audio = None
+    image_urls = []
+    for url, declared in entries:
+        kind = media.url_kind(url, declared)
+        if kind == "image" and "image" in wanted:
+            image_urls.append(url)
+        elif kind == "video" and "video" in wanted and video is None:
+            video = _video_output(url, prefix)
+        elif kind == "audio" and "audio" in wanted and audio is None:
+            audio = _audio_output(url, prefix)
+
+    if image_urls:
+        try:
+            paths = [media.download_to_temp(url, "image", prefix) for url in image_urls]
+            image = media.image_files_to_tensor(paths)
+        except Exception as exc:
+            LOGGER.warning("[HiAPI] could not download the result image (%s); use output_url", exc)
+    return output_url, image, video, audio, str(task_id)
+
+
+def _video_output(url, prefix):
+    try:
+        path = media.download_to_temp(url, "video", prefix)
+    except Exception as exc:
+        LOGGER.warning("[HiAPI] could not download the result video (%s); use output_url", exc)
+        return None
+    value = media.video_value_from_file(path)
+    if value is not None:
+        return value
+    return str(path)
+
+
+def _audio_output(url, prefix):
+    try:
+        path = media.download_to_temp(url, "audio", prefix)
+        return media.audio_tensor_from_file(path)
+    except Exception as exc:
+        LOGGER.warning("[HiAPI] could not load the result audio (%s); use output_url", exc)
+        return None
+
+
+def _waiter(node_id, task_id, budget):
+    """Status text on status changes, a progress bar on every poll."""
+    started = time.time()
+
+    def on_status(status, _data):
+        _stop_if_interrupted()
+        _status(node_id, f"HiAPI task {task_id}: {status} ({int(time.time() - started)}s)")
+
+    def on_tick(elapsed, _status_name, _data):
+        _stop_if_interrupted()
+        if budget:
+            _progress(node_id, min(95, int(elapsed / budget * 100)))
+
+    return on_status, on_tick
+
+
+def _submit(client, model, inputs, node_id):
+    key = new_idempotency_key()
+    _status(node_id, f"submitting {model} to HiAPI")
+    task_id, _key = client.create_task(model, inputs, idempotency_key=key)
+    _status(node_id, f"HiAPI task {task_id} queued for {model}")
+    return task_id
+
+
+def _wait(client, task_id, budget, node_id):
+    on_status, on_tick = _waiter(node_id, task_id, budget)
+    try:
+        data, elapsed = client.wait_for_task(
+            task_id, poll_interval=POLL_INTERVAL_SECONDS, timeout=budget,
+            on_status=on_status, on_tick=on_tick,
+        )
+    except TaskTimeout as exc:
+        # Not a failure: the task is still running server-side and billed once.
+        _status(node_id, f"{exc} The task id output lets you fetch it later.")
+        return None, None
+    except BaseException as exc:
+        if _is_interrupt(exc):
+            _status(node_id, f"wait cancelled; HiAPI task {task_id} keeps running (use HiAPI Get Task Result)")
+        raise
+    _status(node_id, f"HiAPI task {task_id} finished in {int(elapsed)}s")
+    _progress(node_id, 100)
+    return data, elapsed
+
+
+# --------------------------------------------------------------------------
+# nodes
+# --------------------------------------------------------------------------
+class HiAPITask:
+    """Submit one HiAPI generation task and wait for its result."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        models = catalog.model_ids()
+        if not models:
+            models = ["(model list unavailable - check https://hiapi.ai/docs/models.json)"]
+        default_model = models[0]
+        for preferred in ("flux-2-klein-4b/text-to-image", "nano-banana-2", "seedance-2.0-mini"):
+            if preferred in models:
+                default_model = preferred
+                break
+        return {
+            "required": {
+                "api_key": API_KEY_INPUT,
+                "model": (
+                    models,
+                    {
+                        "default": default_model,
+                        "tooltip": "Image, video and audio models that are online on HiAPI, grouped by category.",
+                    },
+                ),
+                "prompt": (
+                    "STRING",
+                    {"multiline": True, "default": "", "dynamicPrompts": True,
+                     "tooltip": "Main text input. Goes to the model's prompt (or text) field."},
+                ),
+                "params_json": (
+                    "STRING",
+                    {
+                        "multiline": True,
+                        "default": "",
+                        "tooltip": "Extra parameters as JSON (resolution, aspect_ratio, ...). "
+                                   "Empty uses the selected model's schema defaults.",
+                    },
+                ),
+                "seed": (
+                    "INT",
+                    {"default": 0, "min": 0, "max": SEED_MAX, "control_after_generate": True,
+                     "tooltip": "Passed to models that declare a seed field."},
+                ),
+                "wait_timeout_seconds": (
+                    "INT",
+                    {"default": DEFAULT_WAIT_SECONDS, "min": 0, "max": MAX_WAIT_SECONDS, "step": 30,
+                     "tooltip": "How long to wait for the result. 0 returns the task id immediately."},
+                ),
+            },
+            "optional": {
+                "image": ("IMAGE", {"tooltip": "Reference image; uploaded and filled into the model's image field."}),
+            },
+            "hidden": {"unique_id": "UNIQUE_ID", "prompt_graph": "PROMPT"},
+        }
+
+    RETURN_TYPES = OUTPUT_TYPES
+    RETURN_NAMES = OUTPUT_NAMES
+    FUNCTION = "run"
+    CATEGORY = CATEGORY
+    DESCRIPTION = "Generate an image, video or audio clip through HiAPI's unified async task API."
+
+    def run(self, api_key, model, prompt, params_json, seed, wait_timeout_seconds,
+            image=None, unique_id=None, prompt_graph=None):
+        node_id = unique_id
+        try:
+            key = resolve_api_key(api_key)
+            client = HiAPIClient(key)
+            params = _parse_params(params_json)
+            inputs = build_inputs(client, model, prompt, params, seed, image, node_id)
+            task_id = _submit(client, model, inputs, node_id)
+            data, _elapsed = _wait(client, task_id, wait_timeout_seconds, node_id)
+            if data is None:
+                return ("", None, None, None, task_id)
+            wanted = _linked_outputs(prompt_graph, node_id)
+            return build_outputs(data, task_id, wanted, prefix="hiapi")
+        except HiAPIError as exc:
+            LOGGER.error("[HiAPI] %s", exc)
+            raise RuntimeError(error_text(exc)) from exc
+
+
+class HiAPIGetTaskResult:
+    """Read a HiAPI task by id and turn its result into ComfyUI values."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "api_key": API_KEY_INPUT,
+                "task_id": (
+                    "STRING",
+                    {"default": "", "multiline": False,
+                     "tooltip": "The task_id printed by a HiAPI Task node (or from the HiAPI dashboard)."},
+                ),
+                "wait_timeout_seconds": (
+                    "INT",
+                    {"default": 0, "min": 0, "max": MAX_WAIT_SECONDS, "step": 30,
+                     "tooltip": "Extra seconds to wait if the task is still running. 0 reads the current state."},
+                ),
+            },
+            "hidden": {"unique_id": "UNIQUE_ID", "prompt_graph": "PROMPT"},
+        }
+
+    RETURN_TYPES = OUTPUT_TYPES
+    RETURN_NAMES = OUTPUT_NAMES
+    FUNCTION = "run"
+    CATEGORY = CATEGORY
+    DESCRIPTION = "Fetch an existing HiAPI task by id (for runs that timed out or were cancelled)."
+
+    def run(self, api_key, task_id, wait_timeout_seconds=0, unique_id=None, prompt_graph=None):
+        task_id = (task_id or "").strip()
+        try:
+            if not task_id:
+                raise HiAPIError("task_id is empty; copy it from the HiAPI Task node or the dashboard.", code="missing_task_id")
+            client = HiAPIClient(resolve_api_key(api_key))
+            data, _elapsed = _wait(client, task_id, wait_timeout_seconds, unique_id)
+            if data is None:
+                return ("", None, None, None, task_id)
+            wanted = _linked_outputs(prompt_graph, unique_id)
+            return build_outputs(data, task_id, wanted, prefix="hiapi_result")
+        except HiAPIError as exc:
+            LOGGER.error("[HiAPI] %s", exc)
+            raise RuntimeError(error_text(exc)) from exc
