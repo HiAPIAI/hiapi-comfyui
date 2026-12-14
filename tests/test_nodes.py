@@ -328,6 +328,12 @@ class NodeShapeTests(unittest.TestCase):
         last_image = max(i for i, m in enumerate(models) if catalog.get_model(m)["category"] == "image")
         self.assertLess(last_image, first_video)
 
+    def test_seed_control_after_generate_stays_fixed(self):
+        # A randomize default would make every queue a new paid generation.
+        seed = nodes.HiAPITask.INPUT_TYPES()["required"]["seed"][1]
+        self.assertEqual(seed["control_after_generate"], "fixed")
+        self.assertIn("cache", seed["tooltip"])
+
     def test_wait_widget_defaults_to_auto(self):
         for node in (nodes.HiAPITask, nodes.HiAPIGetTaskResult):
             widget = node.INPUT_TYPES()["required"]["wait_timeout_seconds"]

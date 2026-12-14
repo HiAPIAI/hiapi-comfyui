@@ -137,6 +137,11 @@ For `image-to-image`, copy `examples/example.png` into `ComfyUI/input/` first (t
 
 ## How it behaves
 
+* **Billing follows ComfyUI's cache.** One queue with the same inputs as the previous run is a
+  cache hit: nothing is submitted and nothing is charged. A changed input (prompt, model,
+  `params_json`, seed) is a new generation and is charged once; `seed`'s *control after generate*
+  therefore defaults to `fixed` — switch it to `randomize` only if you do want a new paid
+  generation per queue.
 * **One run = one `Idempotency-Key`.** Retries inside a run (timeouts, connection resets, 409
   "still being accepted", 5xx) reuse that key, so a retry never pays twice.
 * **Timeouts are not failures.** When `wait_timeout_seconds` runs out, the node returns an empty

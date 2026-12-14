@@ -1,5 +1,5 @@
 {
-  "id": "e79950a8-11b1-4cfc-aa43-7f7a67c07c3d",
+  "id": "1efe0f14-bbd9-458c-ab24-d7c0e43c99ef",
   "revision": 0,
   "last_node_id": 2,
   "last_link_id": 1,
@@ -114,7 +114,7 @@
         "a paper boat drifting down a rain puddle, slow pan, cinematic",
         "{\n  \"resolution\": \"480p\",\n  \"duration\": 5,\n  \"aspect_ratio\": \"16:9\",\n  \"generate_audio\": false\n}",
         0,
-        "randomize",
+        "fixed",
         -2
       ],
       "widgets_values_named": {
@@ -122,7 +122,7 @@
         "prompt": "a paper boat drifting down a rain puddle, slow pan, cinematic",
         "params_json": "{\n  \"resolution\": \"480p\",\n  \"duration\": 5,\n  \"aspect_ratio\": \"16:9\",\n  \"generate_audio\": false\n}",
         "seed": 0,
-        "control_after_generate": "randomize",
+        "control_after_generate": "fixed",
         "wait_timeout_seconds": -2
       }
     },

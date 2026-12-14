@@ -1,5 +1,5 @@
 {
-  "id": "12267a97-8615-42dc-a112-25040b899b86",
+  "id": "088558f0-5806-4d8c-80b3-46c19d4793b7",
   "revision": 0,
   "last_node_id": 2,
   "last_link_id": 1,
@@ -114,7 +114,7 @@
         "a red fox sitting in fresh snow, photograph, soft overcast light",
         "{\n  \"resolution\": \"1 MP\",\n  \"aspect_ratio\": \"1:1\",\n  \"output_format\": \"png\"\n}",
         0,
-        "randomize",
+        "fixed",
         -2
       ],
       "widgets_values_named": {
@@ -122,7 +122,7 @@
         "prompt": "a red fox sitting in fresh snow, photograph, soft overcast light",
         "params_json": "{\n  \"resolution\": \"1 MP\",\n  \"aspect_ratio\": \"1:1\",\n  \"output_format\": \"png\"\n}",
         "seed": 0,
-        "control_after_generate": "randomize",
+        "control_after_generate": "fixed",
         "wait_timeout_seconds": -2
       }
     },

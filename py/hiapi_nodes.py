@@ -448,8 +448,11 @@ class HiAPITask:
                 ),
                 "seed": (
                     "INT",
-                    {"default": 0, "min": 0, "max": SEED_MAX, "control_after_generate": True,
-                     "tooltip": "Passed to models that declare a seed field."},
+                    # "fixed" keeps ComfyUI's cache: re-queueing with unchanged inputs
+                    # costs nothing, a changed input is a new paid generation.
+                    {"default": 0, "min": 0, "max": SEED_MAX, "control_after_generate": "fixed",
+                     "tooltip": "Passed to models that declare a seed field. The control after generate stays "
+                                "'fixed': re-queueing with the same inputs hits ComfyUI's cache and costs nothing."},
                 ),
                 "wait_timeout_seconds": (
                     "INT",
