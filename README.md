@@ -1,3 +1,214 @@
-# hiapi-comfyui
+# HiAPI for ComfyUI
 
-HiAPI plugin. Work in progress.
+Generate **images, video and audio** inside ComfyUI with one HiAPI API key. Two nodes, one
+[unified async task API](https://hiapi.ai/en/docs/api-references/media-generation/create-task):
+
+| Node | What it does |
+| --- | --- |
+| **HiAPI Task** | Submits a generation task for the selected model and returns the result |
+| **HiAPI Get Task Result** | Re-reads any task by id (for runs that timed out or were cancelled) |
+
+The model list is generated from HiAPI's public model index, so new models appear without
+updating this package.
+
+![HiAPI nodes in ComfyUI](docs/hiapi-node.png)
+
+## Install
+
+**ComfyUI Manager** – search for `HiAPI` and install.
+
+**Manual**
+
+```bash
+cd ComfyUI/custom_nodes
+git clone https://github.com/HiAPIAI/hiapi-comfyui.git
+pip install -r hiapi-comfyui/requirements.txt
+```
+
+Restart ComfyUI. The nodes are under `HiAPI` in the node menu (right-click → Add Node → HiAPI).
+
+Requires ComfyUI with Python 3.9+. `torch`, `numpy` and `pillow` come with ComfyUI; the plugin
+adds only `requests`.
+
+## Add your API key
+
+Create a key at <https://hiapi.ai/en/dashboard/api-keys>, then either
+
+* paste it into the node's `api_key` field (it is stored in the workflow — share carefully), or
+* export it once and leave the field empty:
+
+  ```bash
+  export HIAPI_API_KEY="hk-..."
+  ```
+
+Both nodes read the variable, so a shared workflow can keep the field blank.
+
+## Quick start: text to image
+
+1. Add **HiAPI Task** and **Save Image**.
+2. Connect `HiAPI Task.image` → `Save Image.images`, or `HiAPI Task.video` → `Save Video.video`.
+3. Pick a model, e.g. `flux-2-klein-4b/text-to-image`, type a prompt, queue.
+
+`params_json` starts with the selected model's schema defaults, so the first run works without
+touching it. Press **HiAPI defaults** on the node to regenerate them after editing.
+
+## Node inputs
+
+### HiAPI Task
+
+| Input | Type | Notes |
+| --- | --- | --- |
+| `api_key` | string | Empty = use `HIAPI_API_KEY`. |
+| `model` | dropdown | Online image / video / audio models, grouped by category (image → video → audio, alphabetical inside a group). |
+| `prompt` | text | Goes to the model's `prompt` field, or `text` for speech models. |
+| `params_json` | JSON text | Every other model parameter, e.g. `{"resolution": "1 MP", "aspect_ratio": "16:9"}`. Empty = schema defaults. Values here override the widgets. |
+| `seed` | int | Passed to models that declare a `seed` field; `control_after_generate` is on, so queueing again changes it. |
+| `wait_timeout_seconds` | int | Seconds to wait for the result. `0` = submit and return the task id at once, `-1` = wait until the task finishes. |
+| `image` | IMAGE (optional) | Uploaded to HiAPI and filled into the model's image field. |
+
+### HiAPI Get Task Result
+
+| Input | Type | Notes |
+| --- | --- | --- |
+| `api_key` | string | Same rules as above. |
+| `task_id` | string | The `task_id` output of a previous run (or the id from the HiAPI dashboard). |
+| `wait_timeout_seconds` | int | `0` reads the current state once, `-1` waits until the task finishes. |
+
+### Outputs (both nodes)
+
+| Output | Type | Notes |
+| --- | --- | --- |
+| `output_url` | STRING | Result URL(s), one per line. Handy for scripting and for `params_json` reuse. |
+| `image` | IMAGE | First/batched result image, when the model returns images. |
+| `video` | VIDEO | Result video (`STRING` file path on ComfyUI builds without the VIDEO type). |
+| `audio` | AUDIO | Result audio waveform. |
+| `task_id` | STRING | HiAPI task id — keep it, it is the receipt for the run. |
+
+Outputs the model does not produce stay empty (`None`), so wire only what the model returns.
+
+## Which parameters does a model take?
+
+`params_json` follows the model's own schema at <https://hiapi.ai/docs/models.json>. A few
+examples:
+
+```jsonc
+// image, text to image
+{"resolution": "0.25 MP", "aspect_ratio": "16:9", "output_format": "png"}
+// image, image to image — the wired IMAGE fills image_urls, or pass URLs yourself
+{"image_urls": ["https://…"], "resolution": "0.5 MP"}
+// image, edit models that take several references
+{"image_input": ["https://…", "https://…"], "resolution": "1K"}
+// video
+{"resolution": "480p", "duration": 5, "aspect_ratio": "16:9", "generate_audio": false}
+// video, image to video — the wired IMAGE fills first_frame_url
+{"first_frame_url": "https://…", "duration": 4, "resolution": "720p"}
+// speech
+{"text": "Hello from HiAPI", "voice": "Emily_v3.1", "language": "English"}
+```
+
+The model page linked from <https://hiapi.ai/en/models> lists every field, its type and its
+allowed values.
+
+## Example workflows
+
+`examples/` holds ready-made graphs in both formats ComfyUI uses:
+
+| File | What it does |
+| --- | --- |
+| `text-to-image.workflow.json` | `flux-2-klein-4b/text-to-image` → Save Image |
+| `image-to-image.workflow.json` | Load Image → `flux-2-klein-4b/image-to-image` → Save Image |
+| `text-to-video.workflow.json` | `seedance-2.0-mini` → Save Video |
+| `text-to-speech.workflow.json` | `qwen-audio-3.1-tts-flash` → Save Audio |
+| `get-task-result.workflow.json` | `HiAPI Get Task Result` → Save Image |
+
+The `*.workflow.json` files are UI workflows: drag one onto the ComfyUI canvas. The matching
+`*.api.json` files are the same graphs in `/prompt` API format, for scripts and CI:
+
+```bash
+curl -s http://127.0.0.1:8188/prompt \
+  -H 'Content-Type: application/json' \
+  -d "{\"prompt\": $(cat examples/text-to-image.api.json)}"
+```
+
+For `image-to-image`, copy `examples/example.png` into `ComfyUI/input/` first (the graph loads
+`example.png`).
+
+## How it behaves
+
+* **One run = one `Idempotency-Key`.** Retries inside a run (timeouts, connection resets, 409
+  "still being accepted", 5xx) reuse that key, so a retry never pays twice.
+* **Timeouts are not failures.** When `wait_timeout_seconds` runs out, the node returns an empty
+  result plus the `task_id`; attach **HiAPI Get Task Result** with that id later. The task keeps
+  running on HiAPI's side. Video models can take 15 minutes or more, so raise the wait (or use
+  `-1`) for them.
+* **Cancel stops the wait, not the task.** The generation is already billed, so the task id is
+  printed to the console.
+* **Status and progress** are printed to the ComfyUI console and shown on the node while polling.
+* **`image` upload** posts the PNG to `POST /v1/uploads` (free) and puts the returned URL into the
+  first image field the model declares: `image_urls`, `image_input`, `first_frame_url`,
+  `image_url`, `reference_image_urls`.
+* **Model list**: fetched from <https://hiapi.ai/docs/models.json> in a background thread, cached
+  for 24 h under `ComfyUI/user/hiapi/models_cache.json`, falling back to the snapshot shipped in
+  `models_snapshot.json` when offline. Delete the cache file to force a refresh.
+
+## Billing
+
+Every run is charged by HiAPI at the prices on <https://hiapi.ai/en/pricing> — per image, per
+second of video, per song, per second of speech. The free endpoints the plugin also uses
+(`/v1/account/balance`, `/v1/uploads`, the model index) cost nothing. Stop a workflow before it
+queues if a run is expensive.
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| `HiAPI: No HiAPI API key` | Fill `api_key` or export `HIAPI_API_KEY`; restart ComfyUI after exporting. |
+| `401 / 403` | Key is wrong or revoked — create a new one. |
+| `402` | Out of balance — top up at <https://hiapi.ai/en/dashboard>. |
+| `model … needs image_urls` | The model is image-to-image: wire an IMAGE into the `image` socket or set the field in `params_json`. |
+| `422` + a field name | `params_json` has a value the model rejects; the node already validates enums, so check the model page for the field type. |
+| Video output is a file path | Your ComfyUI build has no `VIDEO` type; connect the `video` output to a string consumer or use `output_url`. |
+| Model dropdown is short | You are offline and using the bundled snapshot; reconnect and restart, or delete `ComfyUI/user/hiapi/models_cache.json`. |
+
+## Development
+
+```bash
+python -m unittest discover -s tests -t tests
+```
+
+The tests use a fake HTTP session — no key, no network, no charge.
+
+Layout: `py/hiapi_api.py` (HTTP client), `py/hiapi_catalog.py` (model index),
+`py/hiapi_nodes.py` (nodes), `py/hiapi_media.py` (tensor/file conversion),
+`py/hiapi_routes.py` (`GET /hiapi/models` for the frontend), `web/hiapi_task.js`
+(params defaults), `examples/` (ready-to-run workflows).
+
+## Support
+
+* Docs: <https://hiapi.ai/en/docs>
+* API reference: <https://hiapi.ai/en/docs/api-references/media-generation/create-task>
+* Issues: <https://github.com/HiAPIAI/hiapi-comfyui/issues>
+* Website: <https://hiapi.ai>
+
+MIT licensed.
+
+---
+
+## 中文说明
+
+HiAPI ComfyUI 插件只有两个节点：
+
+1. **HiAPI Task**：选模型（在线且为异步任务协议的图片/视频/音频模型），填 prompt，其余参数写在
+   `params_json`（留空即用该模型的默认值，节点上的 **HiAPI defaults** 按钮可重新生成默认值），
+   接上 IMAGE 会自动上传并填进该模型的图片字段。输出 `output_url / image / video / audio / task_id`。
+2. **HiAPI Get Task Result**：用 `task_id` 把结果找回来，适合超时或手动取消之后。
+
+要点：
+
+- key 填节点里的 `api_key`，或设置环境变量 `HIAPI_API_KEY`（节点留空即读环境变量）。
+- 一次运行只用一个幂等键，网络重试不会重复扣费；超时不算失败，会输出 `task_id`，之后用
+  Get Task Result 取回。
+- 模型列表来自 https://hiapi.ai/docs/models.json（后台线程拉取，缓存 24 小时，离线用包里的快照），
+  上新模型不需要更新插件。
+- 计费按 HiAPI 官网价格，见 https://hiapi.ai/en/pricing 。
+- 示例工作流在 `examples/`，装法见上面的 Install。
