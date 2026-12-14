@@ -185,7 +185,9 @@ class CreateTaskTests(unittest.TestCase):
         patcher = mock.patch.object(hiapi_config, "stored_api_key", lambda: "")
         patcher.start()
         self.addCleanup(patcher.stop)
-        os.environ.pop("HIAPI_API_KEY", None)
+        original = os.environ.pop("HIAPI_API_KEY", None)
+        if original is not None:  # put a developer's live key back for later tests
+            self.addCleanup(os.environ.__setitem__, "HIAPI_API_KEY", original)
         with self.assertRaises(HiAPIError):
             resolve_api_key("")
         os.environ["HIAPI_API_KEY"] = "hk-from-env"
