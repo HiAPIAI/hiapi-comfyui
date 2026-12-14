@@ -37,6 +37,10 @@ RESERVED_FIELDS = ("prompt", "seed")
 IMAGE_FIELD_CANDIDATES = (
     "image_urls",
     "image_input",
+    # gpt-image-2/image-to-image names its reference images `input_urls`; the
+    # model page describes it as "array of reference image URLs, 1 to 16".
+    # No other model in the catalog uses this name (checked in the snapshot).
+    "input_urls",
     "image_url",
     "images",
     "image",

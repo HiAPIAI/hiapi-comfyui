@@ -57,6 +57,16 @@ class BuildInputsTests(unittest.TestCase):
         self.assertEqual(inputs["image_urls"], ["https://cdn.test/upload1.png"])
         self.assertEqual(len(client.uploads), 1)
 
+    def test_reference_image_list_named_input_urls_is_filled(self):
+        # gpt-image-2/image-to-image: image_urls is not the field name, input_urls is.
+        client = FakeClient()
+        with mock.patch.object(nodes.media, "tensor_to_png_bytes", return_value=b"png"):
+            inputs = nodes.build_inputs(
+                client, "gpt-image-2/image-to-image", "make it a watercolor", {}, 1, mock.Mock()
+            )
+        self.assertEqual(inputs["input_urls"], ["https://cdn.test/upload1.png"])
+        self.assertEqual(len(client.uploads), 1)
+
     def test_string_image_field_is_scalar(self):
         client = FakeClient()
         with mock.patch.object(nodes.media, "tensor_to_png_bytes", return_value=b"png"):

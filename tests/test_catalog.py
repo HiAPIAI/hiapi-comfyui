@@ -98,6 +98,8 @@ class CatalogTests(unittest.TestCase):
                 self.assertEqual(field, "reference_image_urls")
             else:
                 self.assertIsNone(field, model_id)
+        # gpt-image-2/image-to-image calls its reference images `input_urls`.
+        self.assertEqual(catalog.image_field("gpt-image-2/image-to-image", snapshot), "input_urls")
         # A real image field next to a required video/audio link is still filled.
         self.assertEqual(catalog.image_field("happywan/edit-video", snapshot), "reference_image_urls")
         self.assertEqual(catalog.image_field("ltx-2.5-fast/audio-to-video", snapshot), "image_url")
@@ -117,6 +119,17 @@ class CatalogTests(unittest.TestCase):
         self.assertFalse(catalog.is_image_field({"name": "image_prompt", "type": "string"}))
         self.assertFalse(catalog.is_image_field({"name": "image_size", "type": "enum"}))
         self.assertFalse(catalog.is_image_field({"name": "keyframes", "type": "array"}))
+        # The one deliberate exception: gpt-image-2's reference image list.
+        self.assertTrue(catalog.is_image_field({"name": "input_urls", "type": "string[]"}))
+
+    def test_input_urls_is_the_only_odd_image_field_name_in_the_snapshot(self):
+        snapshot = catalog.load_snapshot()
+        owners = [
+            model["id"]
+            for model in catalog.selectable_models(snapshot)
+            if any(str(f.get("name")) == "input_urls" for f in model.get("input") or [])
+        ]
+        self.assertEqual(owners, ["gpt-image-2/image-to-image"])
 
     def test_no_video_or_audio_url_field_in_the_snapshot_is_treated_as_an_image(self):
         snapshot = catalog.load_snapshot()
