@@ -171,6 +171,44 @@ class GuardRailTests(unittest.TestCase):
         self.assertEqual(nodes._linked_outputs(None, "1"), {"image", "video", "audio"})
 
 
+class WaitTests(unittest.TestCase):
+    def test_cancel_reports_the_task_id_and_how_to_get_the_result(self):
+        class Interrupt(BaseException):
+            pass
+
+        class InterruptingClient:
+            def __init__(self):
+                self.calls = 0
+
+            def wait_for_task(self, task_id, **kwargs):
+                self.calls += 1
+                raise Interrupt("interrupted")
+
+        lines = []
+        with mock.patch.object(nodes, "_is_interrupt", lambda exc: isinstance(exc, Interrupt)), \
+                mock.patch.object(nodes, "_status", lambda node_id, text: lines.append(text)), \
+                mock.patch.object(nodes, "_progress_bar", lambda node_id: None):
+            with self.assertRaises(HiAPIError) as raised:
+                nodes._wait(InterruptingClient(), "tk-cancel-1", 600, None)
+
+        message = str(raised.exception)
+        self.assertIn("tk-cancel-1", message)
+        self.assertIn("Get Task Result", message)
+        self.assertEqual(raised.exception.task_id, "tk-cancel-1")
+        # The same text must reach the console and the node, not only the exception.
+        self.assertTrue(any("tk-cancel-1" in line for line in lines))
+
+    def test_a_real_error_is_not_masked(self):
+        class BoomClient:
+            def wait_for_task(self, task_id, **kwargs):
+                raise HiAPIError("upstream broke", task_id=task_id)
+
+        with mock.patch.object(nodes, "_progress_bar", lambda node_id: None):
+            with self.assertRaises(HiAPIError) as raised:
+                nodes._wait(BoomClient(), "tk-boom", 600, None)
+        self.assertIn("upstream broke", str(raised.exception))
+
+
 class BuildOutputsTests(unittest.TestCase):
     def test_urls_are_joined_and_media_is_only_downloaded_when_linked(self):
         data = task_body(

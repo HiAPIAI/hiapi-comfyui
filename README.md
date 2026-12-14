@@ -148,8 +148,9 @@ For `image-to-image`, copy `examples/example.png` into `ComfyUI/input/` first (t
   result plus the `task_id`; attach **HiAPI Get Task Result** with that id later. The task keeps
   running on HiAPI's side. `-2` (the default) is auto: 30 minutes for video models, 10 minutes for
   image and audio, so a 20-minute video is not cut short; use `-1` to always wait until the end.
-* **Cancel stops the wait, not the task.** The generation is already billed, so the task id is
-  printed to the console.
+* **Cancel stops the wait, not the task.** The generation is already running (and billed), so the
+  node ends with an error that contains the task id and points at **HiAPI Get Task Result** — the
+  id is also printed to the console.
 * **Live status.** The node's status line (same text in the ComfyUI console) is updated on every state
   change and reprinted every 30 seconds while the task runs, e.g.
   `HiAPI task tk-…: handling (5m30s)` — a 20-minute video is visibly alive instead of one stale line.

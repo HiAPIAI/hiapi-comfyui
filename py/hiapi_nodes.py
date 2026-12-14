@@ -400,7 +400,15 @@ def _wait(client, task_id, budget, node_id):
         return None, None
     except BaseException as exc:
         if _is_interrupt(exc):
-            _status(node_id, f"wait cancelled; HiAPI task {task_id} keeps running (use HiAPI Get Task Result)")
+            # Cancel stops the local wait only. ComfyUI drops the message of an
+            # InterruptProcessingException, so raise a plain error that carries
+            # the task id: otherwise the id is lost when nobody reads the log.
+            message = (
+                f"Wait stopped before the task finished. HiAPI task {task_id} keeps running and is billed: "
+                f'read it later with the "HiAPI Get Task Result" node and this task id.'
+            )
+            _status(node_id, message)
+            raise HiAPIError(message, code="wait_cancelled", task_id=task_id) from None
         raise
     _status(node_id, f"HiAPI task {task_id} finished in {int(elapsed)}s")
     _update_progress(_progress_bar(node_id), 100)
