@@ -1,0 +1,25 @@
+{
+  "1": {
+    "inputs": {
+      "task_id": "paste-a-hiapi-task-id-here",
+      "wait_timeout_seconds": -2
+    },
+    "class_type": "HiAPIGetTaskResult",
+    "_meta": {
+      "title": "HiAPI Get Task Result"
+    }
+  },
+  "2": {
+    "inputs": {
+      "filename_prefix": "hiapi_later",
+      "images": [
+        "1",
+        1
+      ]
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save Image"
+    }
+  }
+}

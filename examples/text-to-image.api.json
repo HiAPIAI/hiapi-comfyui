@@ -1,0 +1,28 @@
+{
+  "1": {
+    "inputs": {
+      "model": "flux-2-klein-4b/text-to-image",
+      "prompt": "a red fox sitting in fresh snow, photograph, soft overcast light",
+      "params_json": "{\n  \"resolution\": \"1 MP\",\n  \"aspect_ratio\": \"1:1\",\n  \"output_format\": \"png\"\n}",
+      "seed": 0,
+      "wait_timeout_seconds": -2
+    },
+    "class_type": "HiAPITask",
+    "_meta": {
+      "title": "HiAPI Task"
+    }
+  },
+  "2": {
+    "inputs": {
+      "filename_prefix": "hiapi",
+      "images": [
+        "1",
+        1
+      ]
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save Image"
+    }
+  }
+}

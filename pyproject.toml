@@ -1,0 +1,45 @@
+[project]
+name = "hiapi-comfyui"
+repository = "https://github.com/HiAPIAI/hiapi-comfyui"
+description = "ComfyUI nodes for HiAPI: generate images, video and audio with one unified async task API."
+version = "0.1.0"
+license = { file = "LICENSE" }
+readme = "README.md"
+requires-python = ">=3.9"
+keywords = [
+    "comfyui",
+    "hiapi",
+    "image-generation",
+    "video-generation",
+    "audio-generation",
+    "text-to-image",
+    "image-to-image",
+    "text-to-video",
+    "text-to-speech",
+]
+authors = [{ name = "HiAPI", email = "support@hiapi.ai" }]
+dependencies = [
+    "requests>=2.25.0",
+    "pillow>=8.0.0",
+    "numpy",
+]
+
+[project.urls]
+Homepage = "https://hiapi.ai"
+Documentation = "https://hiapi.ai/en/docs/api-references/media-generation/create-task"
+Repository = "https://github.com/HiAPIAI/hiapi-comfyui"
+Issues = "https://github.com/HiAPIAI/hiapi-comfyui/issues"
+
+# Used by the Comfy Registry https://comfyregistry.org
+[tool.comfy]
+PublisherId = "hiapi"
+DisplayName = "HiAPI - Image, Video & Audio Generation"
+Icon = ""
+Repository = "https://github.com/HiAPIAI/hiapi-comfyui"
+
+[build-system]
+requires = ["setuptools>=45", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["py"]

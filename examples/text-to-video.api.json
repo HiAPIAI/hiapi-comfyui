@@ -1,0 +1,31 @@
+{
+  "1": {
+    "inputs": {
+      "model": "seedance-2.0-mini",
+      "prompt": "a paper boat drifting down a rain puddle, slow pan, cinematic",
+      "params_json": "{\n  \"resolution\": \"480p\",\n  \"duration\": 5,\n  \"aspect_ratio\": \"16:9\",\n  \"generate_audio\": false\n}",
+      "seed": 0,
+      "wait_timeout_seconds": -2
+    },
+    "class_type": "HiAPITask",
+    "_meta": {
+      "title": "HiAPI Task"
+    }
+  },
+  "2": {
+    "inputs": {
+      "filename_prefix": "video/hiapi",
+      "format": "auto",
+      "format.codec": "auto",
+      "codec": "auto",
+      "video": [
+        "1",
+        2
+      ]
+    },
+    "class_type": "SaveVideo",
+    "_meta": {
+      "title": "Save Video"
+    }
+  }
+}
