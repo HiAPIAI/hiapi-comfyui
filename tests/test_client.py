@@ -90,6 +90,31 @@ class CreateTaskTests(unittest.TestCase):
         self.assertEqual(raised.exception.task_id, "t-3")
         self.assertIn("Get Task Result", str(raised.exception))
 
+    def test_zero_timeout_reads_the_task_once(self):
+        session = FakeSession([FakeResponse(200, task_body("t-7", "handling"))])
+        client = make_client(session)
+        clock = FakeClock()
+        with self.assertRaises(TaskTimeout) as raised:
+            client.wait_for_task("t-7", poll_interval=5, timeout=0, sleep=clock.sleep, clock=clock.time)
+        self.assertEqual(len(session.calls), 1)
+        self.assertEqual(raised.exception.task_id, "t-7")
+        self.assertEqual(clock.now, 0)  # it never slept
+
+    def test_negative_timeout_waits_until_the_task_finishes(self):
+        session = FakeSession(
+            [
+                FakeResponse(200, task_body("t-8", "queued")),
+                FakeResponse(200, task_body("t-8", "handling")),
+                FakeResponse(200, task_body("t-8", "success", outputs=[])),
+            ]
+        )
+        client = make_client(session)
+        clock = FakeClock()
+        data, waited = client.wait_for_task("t-8", poll_interval=5, timeout=-1,
+                                            sleep=clock.sleep, clock=clock.time)
+        self.assertEqual(data["status"], "success")
+        self.assertEqual(waited, 10)
+
     def test_submit_409_is_retried_with_the_same_idempotency_key(self):
         session = FakeSession(
             [

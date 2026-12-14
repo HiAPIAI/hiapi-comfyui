@@ -145,6 +145,48 @@ class BuildOutputsTests(unittest.TestCase):
         self.assertIsNone(audio)
         self.assertEqual(task_id, "t-10")
 
+    def test_download_failure_points_at_the_task_id_instead_of_a_blank_image(self):
+        data = {"status": "success", "output": [{"url": "https://cdn.test/a.png", "type": "image"}]}
+        with mock.patch.object(nodes.media, "download_to_temp", side_effect=RuntimeError("TLS reset")):
+            with self.assertRaises(HiAPIError) as raised:
+                nodes.build_outputs(data, "t-11", {"image"})
+        self.assertIn("t-11", str(raised.exception))
+        self.assertIn("Get Task Result", str(raised.exception))
+
+
+def _fake_response(content=b"png-bytes", content_type="image/png"):
+    response = mock.Mock()
+    response.headers = {"Content-Type": content_type}
+    response.iter_content.return_value = [content]
+    response.raise_for_status.return_value = None
+    response.close.return_value = None
+    return response
+
+
+class DownloadTests(unittest.TestCase):
+    def test_a_flaky_download_is_retried(self):
+        calls = []
+
+        def fake_get(*args, **kwargs):
+            calls.append(args)
+            if len(calls) < 3:
+                raise OSError("SSL: UNEXPECTED_EOF_WHILE_READING")
+            return _fake_response()
+
+        with mock.patch.object(nodes.media.requests, "get", side_effect=fake_get), \
+                mock.patch.object(nodes.media.time, "sleep", lambda _s: None):
+            path = nodes.media.download_to_temp("https://cdn.test/a.png", "image", "hiapi_test")
+        self.assertEqual(len(calls), 3)
+        self.assertTrue(path.is_file())
+        self.assertEqual(path.read_bytes(), b"png-bytes")
+        path.unlink(missing_ok=True)
+
+    def test_a_download_that_keeps_failing_raises(self):
+        with mock.patch.object(nodes.media.requests, "get", side_effect=OSError("down")), \
+                mock.patch.object(nodes.media.time, "sleep", lambda _s: None):
+            with self.assertRaises(RuntimeError):
+                nodes.media.download_to_temp("https://cdn.test/a.png", "image", "hiapi_test")
+
 
 class NodeShapeTests(unittest.TestCase):
     def setUp(self):

@@ -65,13 +65,23 @@ def _status(node_id, text):
         pass
 
 
-def _progress(node_id, value, maximum=100):
+def _progress_bar(node_id):
+    """ComfyUI's own progress bar (shows up in the web UI). Never fails a run."""
     if node_id is None:
+        return None
+    try:
+        import comfy.utils
+
+        return comfy.utils.ProgressBar(100, node_id=node_id)
+    except Exception:
+        return None
+
+
+def _update_progress(bar, value):
+    if bar is None:
         return
     try:
-        from server import PromptServer
-
-        PromptServer.instance.send_sync("progress", {"value": int(value), "max": int(maximum), "node": str(node_id)})
+        bar.update_absolute(max(0, min(100, int(value))), 100)
     except Exception:
         pass
 
@@ -230,22 +240,37 @@ def build_outputs(data, task_id, wanted=None, prefix="result"):
     output_url = "\n".join(url for url, _ in entries)
 
     image = video = audio = None
+    failures = []
     image_urls = []
     for url, declared in entries:
         kind = media.url_kind(url, declared)
         if kind == "image" and "image" in wanted:
             image_urls.append(url)
         elif kind == "video" and "video" in wanted and video is None:
-            video = _video_output(url, prefix)
+            video, failure = _video_output(url, prefix)
+            if failure:
+                failures.append(f"video ({failure})")
         elif kind == "audio" and "audio" in wanted and audio is None:
-            audio = _audio_output(url, prefix)
+            audio, failure = _audio_output(url, prefix)
+            if failure:
+                failures.append(f"audio ({failure})")
 
     if image_urls:
         try:
             paths = [media.download_to_temp(url, "image", prefix) for url in image_urls]
             image = media.image_files_to_tensor(paths)
         except Exception as exc:
-            LOGGER.warning("[HiAPI] could not download the result image (%s); use output_url", exc)
+            failures.append(f"image ({exc})")
+
+    if failures:
+        # The generation is done and billed, so say how to get the result back
+        # without paying for a second run.
+        raise HiAPIError(
+            f"HiAPI task {task_id} finished but its result could not be fetched: {', '.join(failures)}. "
+            f"Re-read it with the \"HiAPI Get Task Result\" node and task_id {task_id} instead of generating again.",
+            code="result_fetch_failed",
+            task_id=task_id,
+        )
     return output_url, image, video, audio, str(task_id)
 
 
@@ -253,26 +278,27 @@ def _video_output(url, prefix):
     try:
         path = media.download_to_temp(url, "video", prefix)
     except Exception as exc:
-        LOGGER.warning("[HiAPI] could not download the result video (%s); use output_url", exc)
-        return None
+        LOGGER.warning("[HiAPI] could not download the result video (%s)", exc)
+        return None, str(exc)
     value = media.video_value_from_file(path)
     if value is not None:
-        return value
-    return str(path)
+        return value, None
+    return str(path), None
 
 
 def _audio_output(url, prefix):
     try:
         path = media.download_to_temp(url, "audio", prefix)
-        return media.audio_tensor_from_file(path)
+        return media.audio_tensor_from_file(path), None
     except Exception as exc:
-        LOGGER.warning("[HiAPI] could not load the result audio (%s); use output_url", exc)
-        return None
+        LOGGER.warning("[HiAPI] could not load the result audio (%s)", exc)
+        return None, str(exc)
 
 
 def _waiter(node_id, task_id, budget):
     """Status text on status changes, a progress bar on every poll."""
     started = time.time()
+    bar = _progress_bar(node_id)
 
     def on_status(status, _data):
         _stop_if_interrupted()
@@ -281,7 +307,7 @@ def _waiter(node_id, task_id, budget):
     def on_tick(elapsed, _status_name, _data):
         _stop_if_interrupted()
         if budget:
-            _progress(node_id, min(95, int(elapsed / budget * 100)))
+            _update_progress(bar, min(95, elapsed / budget * 100))
 
     return on_status, on_tick
 
@@ -310,7 +336,7 @@ def _wait(client, task_id, budget, node_id):
             _status(node_id, f"wait cancelled; HiAPI task {task_id} keeps running (use HiAPI Get Task Result)")
         raise
     _status(node_id, f"HiAPI task {task_id} finished in {int(elapsed)}s")
-    _progress(node_id, 100)
+    _update_progress(_progress_bar(node_id), 100)
     return data, elapsed
 
 
@@ -361,8 +387,9 @@ class HiAPITask:
                 ),
                 "wait_timeout_seconds": (
                     "INT",
-                    {"default": DEFAULT_WAIT_SECONDS, "min": 0, "max": MAX_WAIT_SECONDS, "step": 30,
-                     "tooltip": "How long to wait for the result. 0 returns the task id immediately."},
+                    {"default": DEFAULT_WAIT_SECONDS, "min": -1, "max": MAX_WAIT_SECONDS, "step": 30,
+                     "tooltip": "Seconds to wait for the result. 0 submits and returns the task id at once, "
+                                "-1 waits until the task finishes."},
                 ),
             },
             "optional": {
@@ -411,8 +438,9 @@ class HiAPIGetTaskResult:
                 ),
                 "wait_timeout_seconds": (
                     "INT",
-                    {"default": 0, "min": 0, "max": MAX_WAIT_SECONDS, "step": 30,
-                     "tooltip": "Extra seconds to wait if the task is still running. 0 reads the current state."},
+                    {"default": 0, "min": -1, "max": MAX_WAIT_SECONDS, "step": 30,
+                     "tooltip": "Seconds to wait while the task is still running. 0 reads the current state, "
+                                "-1 waits until it finishes."},
                 ),
             },
             "hidden": {"unique_id": "UNIQUE_ID", "prompt_graph": "PROMPT"},

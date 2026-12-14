@@ -29,6 +29,7 @@ SUBMIT_PATH = "/v1/tasks"
 TASK_PATH = "/v1/tasks/{task_id}"
 UPLOAD_PATH = "/v1/uploads"
 BALANCE_PATH = "/v1/account/balance"
+USER_AGENT = "hiapi-comfyui/0.1 (+https://hiapi.ai)"
 
 # A submit that times out has an unknown outcome; retrying it with the same
 # Idempotency-Key is safe (the API replays the same task) but each attempt
@@ -61,8 +62,9 @@ class TaskTimeout(HiAPIError):
     """The task is still running when the local wait budget ran out."""
 
     def __init__(self, task_id, waited_seconds, status):
+        waited = f" after {int(waited_seconds)}s" if waited_seconds >= 1 else ""
         super().__init__(
-            f"HiAPI task {task_id} is still {status or 'running'} after {int(waited_seconds)}s. "
+            f"HiAPI task {task_id} is still {status or 'running'}{waited}. "
             f"It keeps running (and is billed): fetch it later with the "
             f'"HiAPI Get Task Result" node and this task id.',
             code="wait_timeout",
@@ -108,7 +110,7 @@ class HiAPIClient:
 
     # -- plumbing ---------------------------------------------------------
     def _headers(self, extra=None):
-        headers = {"Authorization": f"Bearer {self.api_key}"}
+        headers = {"Authorization": f"Bearer {self.api_key}", "User-Agent": USER_AGENT}
         if extra:
             headers.update(extra)
         return headers
@@ -238,10 +240,21 @@ class HiAPIClient:
 
         raise last_error or HiAPIError("HiAPI task lookup failed", code="get_failed")
 
-    def upload_image(self, filename, content, mime_type="image/png"):
+    def upload_image(self, filename, content, mime_type="image/png", attempts=2, sleep=time.sleep):
         """POST /v1/uploads (multipart, field `file`). Returns the public URL."""
         files = {"file": (filename, content, mime_type)}
-        response = self._request("POST", UPLOAD_PATH, timeout=UPLOAD_TIMEOUT_SECONDS, files=files)
+        last_error = None
+        for attempt in range(1, max(1, attempts) + 1):
+            try:
+                response = self._request("POST", UPLOAD_PATH, timeout=UPLOAD_TIMEOUT_SECONDS, files=files)
+                break
+            except HiAPIError as exc:
+                last_error = exc
+                if attempt >= attempts:
+                    raise
+                sleep(BACKOFF_SECONDS * attempt)
+        else:  # pragma: no cover - the loop always breaks or raises
+            raise last_error or HiAPIError("upload failed", code="upload_failed")
         body, raw = self._payload(response)
         if response.status_code >= 400:
             raise self._error_from(response, body, f"upload failed (HTTP {response.status_code})")
@@ -273,9 +286,11 @@ class HiAPIClient:
         `on_status` fires when the API status changes, `on_tick` on every poll
         (progress display). `timeout` is a local wait budget, not a failure: on
         expiry a TaskTimeout is raised and the caller still gets the task id.
+        `timeout=0` reads the task once and returns immediately, `timeout=None`
+        or a negative value waits until the task reaches a terminal state.
         """
         started = clock()
-        deadline = None if not timeout or timeout < 0 else started + float(timeout)
+        deadline = None if timeout is None or timeout < 0 else started + float(timeout)
         last_status = None
         while True:
             data = self.get_task(task_id)
