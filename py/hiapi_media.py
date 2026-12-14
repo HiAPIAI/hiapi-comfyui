@@ -213,14 +213,58 @@ def _audio_with_av(path):
         stream = container.streams.audio[0]
         sample_rate = stream.codec_context.sample_rate
         for frame in container.decode(stream):
-            array = frame.to_ndarray()
-            if array.ndim == 1:
-                array = array[None, :]
-            chunks.append(torch.from_numpy(np.asarray(array, dtype=np.float32)))
+            chunks.append(_frame_to_planar(frame))
     if not chunks:
         raise ValueError("empty audio stream")
-    waveform = torch.cat(chunks, dim=-1).unsqueeze(0)  # (1, channels, samples)
-    return {"waveform": waveform.float(), "sample_rate": int(sample_rate or 44100)}
+    channels = int(chunks[0].shape[0])
+    if any(int(chunk.shape[0]) != channels for chunk in chunks):
+        raise ValueError("the channel layout changes inside the file")
+    waveform = torch.cat(chunks, dim=1).unsqueeze(0)  # (1, channels, samples)
+    return {"waveform": waveform, "sample_rate": int(sample_rate or 44100)}
+
+
+def _frame_to_planar(frame):
+    """One decoded AV frame as float (channels, samples).
+
+    PyAV hands back planar frames as (channels, samples), but interleaved ones
+    as (1, samples * channels). ComfyUI wants (channels, samples), so split
+    interleaved data by the frame's channel count instead of trusting axis 0.
+    """
+    import torch
+
+    array = np.asarray(frame.to_ndarray())
+    layout = getattr(frame, "layout", None)
+    channels = int(getattr(layout, "nb_channels", 0) or 0)
+    if not channels:
+        channels = int(array.shape[0]) if array.ndim == 2 else 1
+    if bool(getattr(getattr(frame, "format", None), "is_planar", False)):
+        data = array if array.ndim == 2 else array.reshape(1, -1)
+    else:
+        flat = array.reshape(-1)
+        if channels <= 1:
+            data = flat.reshape(1, -1)
+        elif flat.size % channels:
+            raise ValueError("interleaved audio does not divide by its channel count")
+        else:
+            data = flat.reshape(-1, channels).T
+    if int(data.shape[0]) != channels:
+        raise ValueError(f"decoded {data.shape[0]} channels but the frame says {channels}")
+    return _to_float_pcm(torch.from_numpy(np.ascontiguousarray(data)))
+
+
+def _to_float_pcm(waveform):
+    """PCM integer samples -> floats in [-1, 1], as ComfyUI's own audio loader does."""
+    import torch
+
+    if waveform.dtype == torch.float32:
+        return waveform
+    if waveform.dtype == torch.int16:
+        return waveform.float() / (2 ** 15)
+    if waveform.dtype == torch.int32:
+        return waveform.float() / (2 ** 31)
+    if waveform.dtype == torch.uint8:
+        return (waveform.float() - 128.0) / 128.0
+    return waveform.float()
 
 
 def video_value_from_file(path):
