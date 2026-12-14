@@ -6,7 +6,7 @@
       "prompt": "HiAPI turns one API key into image, video and audio.",
       "params_json": "{\n  \"language\": \"English\",\n  \"voice\": \"Emily_v3.1\"\n}",
       "seed": 0,
-      "wait_timeout_seconds": 600
+      "wait_timeout_seconds": -2
     },
     "class_type": "HiAPITask",
     "_meta": {

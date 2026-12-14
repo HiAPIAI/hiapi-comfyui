@@ -3,7 +3,7 @@
     "inputs": {
       "api_key": "",
       "task_id": "paste-a-hiapi-task-id-here",
-      "wait_timeout_seconds": 0
+      "wait_timeout_seconds": -2
     },
     "class_type": "HiAPIGetTaskResult",
     "_meta": {

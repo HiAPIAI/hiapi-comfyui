@@ -97,6 +97,23 @@ class GuardRailTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def test_wait_auto_follows_the_model_category(self):
+        # -2 = auto: a video model gets 30 minutes, image and audio 10.
+        self.assertEqual(nodes._resolve_wait_seconds(nodes.WAIT_AUTO, "seedance-2.0-mini"), 1800)
+        self.assertEqual(nodes._resolve_wait_seconds(-2, "flux-2-klein-4b/text-to-image"), 600)
+        self.assertEqual(nodes._resolve_wait_seconds(-2, "qwen-audio-3.1-tts-flash"), 600)
+        # The result node has no model, so auto means one budget.
+        self.assertEqual(nodes._resolve_wait_seconds(nodes.WAIT_AUTO), 900)
+        # An unknown model (offline snapshot, brand-new id) still gets a budget.
+        self.assertEqual(nodes._resolve_wait_seconds(nodes.WAIT_AUTO, "not-a-real-model"), 600)
+
+    def test_other_wait_values_pass_through(self):
+        self.assertEqual(nodes._resolve_wait_seconds(-1), -1)
+        self.assertEqual(nodes._resolve_wait_seconds(0), 0)
+        self.assertEqual(nodes._resolve_wait_seconds(1200), 1200)
+        self.assertEqual(nodes._resolve_wait_seconds(1800, "seedance-2.0-mini"), 1800)
+        self.assertEqual(nodes._resolve_wait_seconds(None), 900)  # garbage falls back to auto
+
     def test_invalid_enum_is_rejected_before_a_paid_request(self):
         with self.assertRaises(HiAPIError) as raised:
             nodes._check_enums("flux-2-klein-4b/text-to-image", {"resolution": "12 MP"})
@@ -205,6 +222,13 @@ class NodeShapeTests(unittest.TestCase):
         first_video = next(i for i, m in enumerate(models) if catalog.get_model(m)["category"] == "video")
         last_image = max(i for i, m in enumerate(models) if catalog.get_model(m)["category"] == "image")
         self.assertLess(last_image, first_video)
+
+    def test_wait_widget_defaults_to_auto(self):
+        for node in (nodes.HiAPITask, nodes.HiAPIGetTaskResult):
+            widget = node.INPUT_TYPES()["required"]["wait_timeout_seconds"]
+            self.assertEqual(widget[1]["default"], -2)
+            self.assertEqual(widget[1]["min"], -2)
+            self.assertIn("auto", widget[1]["tooltip"])
 
     def test_get_result_node_contract(self):
         spec = nodes.HiAPIGetTaskResult.INPUT_TYPES()

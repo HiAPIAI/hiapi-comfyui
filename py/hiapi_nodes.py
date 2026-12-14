@@ -26,9 +26,18 @@ LOGGER = logging.getLogger("hiapi.comfyui")
 
 CATEGORY = "HiAPI"
 POLL_INTERVAL_SECONDS = 5.0
-DEFAULT_WAIT_SECONDS = 900
 MAX_WAIT_SECONDS = 7200
 SEED_MAX = 0xFFFFFFFFFFFFFFFF
+
+# wait_timeout_seconds sentinels: -2 = pick a budget from the model, -1 = wait
+# until the task reaches a terminal state, 0 = read the task once and return.
+WAIT_AUTO = -2
+WAIT_FOREVER = -1
+# Auto budgets: video models routinely need 20+ minutes, images and audio a few.
+AUTO_WAIT_BY_CATEGORY = {"video": 1800, "image": 600, "audio": 600}
+AUTO_WAIT_UNKNOWN_SECONDS = 600
+# "HiAPI Get Task Result" does not know the model, so it uses one budget.
+AUTO_WAIT_RESULT_SECONDS = 900
 
 SLOTS = {1: "image", 2: "video", 3: "audio"}
 
@@ -169,6 +178,25 @@ def _missing_required(model, inputs):
     return missing
 
 
+def _resolve_wait_seconds(wait_timeout_seconds, model=None):
+    """Turn the node's wait widget into seconds.
+
+    `-2` (default) picks a budget from the selected model's category: 1800 s for
+    video, 600 s for image/audio; without a model it uses 900 s. `-1` waits
+    until the task ends, `0` reads it once, any positive number is used as-is.
+    """
+    try:
+        value = int(wait_timeout_seconds)
+    except (TypeError, ValueError):
+        value = WAIT_AUTO
+    if value != WAIT_AUTO:
+        return value
+    if not model:
+        return AUTO_WAIT_RESULT_SECONDS
+    category = str((catalog.get_model(model) or {}).get("category") or "").lower()
+    return AUTO_WAIT_BY_CATEGORY.get(category, AUTO_WAIT_UNKNOWN_SECONDS)
+
+
 def _text_field(model):
     names = {str(f.get("name")) for f in catalog.model_inputs(model)}
     for candidate in ("prompt", "text"):
@@ -306,7 +334,7 @@ def _waiter(node_id, task_id, budget):
 
     def on_tick(elapsed, _status_name, _data):
         _stop_if_interrupted()
-        if budget:
+        if budget and budget > 0:
             _update_progress(bar, min(95, elapsed / budget * 100))
 
     return on_status, on_tick
@@ -387,9 +415,9 @@ class HiAPITask:
                 ),
                 "wait_timeout_seconds": (
                     "INT",
-                    {"default": DEFAULT_WAIT_SECONDS, "min": -1, "max": MAX_WAIT_SECONDS, "step": 30,
-                     "tooltip": "Seconds to wait for the result. 0 submits and returns the task id at once, "
-                                "-1 waits until the task finishes."},
+                    {"default": WAIT_AUTO, "min": WAIT_AUTO, "max": MAX_WAIT_SECONDS, "step": 30,
+                     "tooltip": "Seconds to wait for the result. -2 = auto (video 1800s, image/audio 600s), "
+                                "-1 = wait until the task finishes, 0 = submit and return the task id at once."},
                 ),
             },
             "optional": {
@@ -413,7 +441,8 @@ class HiAPITask:
             params = _parse_params(params_json)
             inputs = build_inputs(client, model, prompt, params, seed, image, node_id)
             task_id = _submit(client, model, inputs, node_id)
-            data, _elapsed = _wait(client, task_id, wait_timeout_seconds, node_id)
+            budget = _resolve_wait_seconds(wait_timeout_seconds, model)
+            data, _elapsed = _wait(client, task_id, budget, node_id)
             if data is None:
                 return ("", None, None, None, task_id)
             wanted = _linked_outputs(prompt_graph, node_id)
@@ -438,9 +467,9 @@ class HiAPIGetTaskResult:
                 ),
                 "wait_timeout_seconds": (
                     "INT",
-                    {"default": 0, "min": -1, "max": MAX_WAIT_SECONDS, "step": 30,
-                     "tooltip": "Seconds to wait while the task is still running. 0 reads the current state, "
-                                "-1 waits until it finishes."},
+                    {"default": WAIT_AUTO, "min": WAIT_AUTO, "max": MAX_WAIT_SECONDS, "step": 30,
+                     "tooltip": "Seconds to wait while the task is still running. -2 = auto (900s), "
+                                "-1 = wait until it finishes, 0 = read the current state once."},
                 ),
             },
             "hidden": {"unique_id": "UNIQUE_ID", "prompt_graph": "PROMPT"},
@@ -452,13 +481,13 @@ class HiAPIGetTaskResult:
     CATEGORY = CATEGORY
     DESCRIPTION = "Fetch an existing HiAPI task by id (for runs that timed out or were cancelled)."
 
-    def run(self, api_key, task_id, wait_timeout_seconds=0, unique_id=None, prompt_graph=None):
+    def run(self, api_key, task_id, wait_timeout_seconds=WAIT_AUTO, unique_id=None, prompt_graph=None):
         task_id = (task_id or "").strip()
         try:
             if not task_id:
                 raise HiAPIError("task_id is empty; copy it from the HiAPI Task node or the dashboard.", code="missing_task_id")
             client = HiAPIClient(resolve_api_key(api_key))
-            data, _elapsed = _wait(client, task_id, wait_timeout_seconds, unique_id)
+            data, _elapsed = _wait(client, task_id, _resolve_wait_seconds(wait_timeout_seconds), unique_id)
             if data is None:
                 return ("", None, None, None, task_id)
             wanted = _linked_outputs(prompt_graph, unique_id)

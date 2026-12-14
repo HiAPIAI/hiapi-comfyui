@@ -1,5 +1,5 @@
 {
-  "id": "77bba1c2-b680-4a8c-85d6-f3645b18c389",
+  "id": "59d60b85-2155-495e-ad18-27878839246d",
   "revision": 0,
   "last_node_id": 2,
   "last_link_id": 1,
@@ -125,7 +125,7 @@
         "{\n  \"resolution\": \"480p\",\n  \"duration\": 5,\n  \"aspect_ratio\": \"16:9\",\n  \"generate_audio\": false\n}",
         0,
         "randomize",
-        1200
+        -2
       ],
       "widgets_values_named": {
         "api_key": "",
@@ -134,7 +134,7 @@
         "params_json": "{\n  \"resolution\": \"480p\",\n  \"duration\": 5,\n  \"aspect_ratio\": \"16:9\",\n  \"generate_audio\": false\n}",
         "seed": 0,
         "control_after_generate": "randomize",
-        "wait_timeout_seconds": 1200
+        "wait_timeout_seconds": -2
       }
     },
     {

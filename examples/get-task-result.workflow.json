@@ -1,5 +1,5 @@
 {
-  "id": "b2c3ddf9-7a20-48c0-9846-f4da3a6482e6",
+  "id": "6e4304e0-7a24-4dce-ae68-9700016638fa",
   "revision": 0,
   "last_node_id": 2,
   "last_link_id": 1,
@@ -87,12 +87,12 @@
       "widgets_values": [
         "",
         "paste-a-hiapi-task-id-here",
-        0
+        -2
       ],
       "widgets_values_named": {
         "api_key": "",
         "task_id": "paste-a-hiapi-task-id-here",
-        "wait_timeout_seconds": 0
+        "wait_timeout_seconds": -2
       }
     },
     {

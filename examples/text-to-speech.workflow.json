@@ -1,5 +1,5 @@
 {
-  "id": "ae8331a0-870e-422b-ba10-7913c082a421",
+  "id": "d5783320-1583-422a-9295-48bd587a5a5f",
   "revision": 0,
   "last_node_id": 2,
   "last_link_id": 1,
@@ -125,7 +125,7 @@
         "{\n  \"language\": \"English\",\n  \"voice\": \"Emily_v3.1\"\n}",
         0,
         "randomize",
-        600
+        -2
       ],
       "widgets_values_named": {
         "api_key": "",
@@ -134,7 +134,7 @@
         "params_json": "{\n  \"language\": \"English\",\n  \"voice\": \"Emily_v3.1\"\n}",
         "seed": 0,
         "control_after_generate": "randomize",
-        "wait_timeout_seconds": 600
+        "wait_timeout_seconds": -2
       }
     },
     {

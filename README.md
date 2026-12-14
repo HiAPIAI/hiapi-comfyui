@@ -63,7 +63,7 @@ touching it. Press **HiAPI defaults** on the node to regenerate them after editi
 | `prompt` | text | Goes to the model's `prompt` field, or `text` for speech models. |
 | `params_json` | JSON text | Every other model parameter, e.g. `{"resolution": "1 MP", "aspect_ratio": "16:9"}`. Empty = schema defaults. Values here override the widgets. |
 | `seed` | int | Passed to models that declare a `seed` field; `control_after_generate` is on, so queueing again changes it. |
-| `wait_timeout_seconds` | int | Seconds to wait for the result. `0` = submit and return the task id at once, `-1` = wait until the task finishes. |
+| `wait_timeout_seconds` | int | `-2` = auto (30 min for video models, 10 min for image and audio), `-1` = wait until the task finishes, `0` = submit and return the task id at once, a positive number = that many seconds. |
 | `image` | IMAGE (optional) | Uploaded to HiAPI and filled into the model's image field. |
 
 ### HiAPI Get Task Result
@@ -72,7 +72,7 @@ touching it. Press **HiAPI defaults** on the node to regenerate them after editi
 | --- | --- | --- |
 | `api_key` | string | Same rules as above. |
 | `task_id` | string | The `task_id` output of a previous run (or the id from the HiAPI dashboard). |
-| `wait_timeout_seconds` | int | `0` reads the current state once, `-1` waits until the task finishes. |
+| `wait_timeout_seconds` | int | `-2` = auto (15 min), `-1` = wait until the task finishes, `0` = read the current state once. |
 
 ### Outputs (both nodes)
 
@@ -139,8 +139,8 @@ For `image-to-image`, copy `examples/example.png` into `ComfyUI/input/` first (t
   "still being accepted", 5xx) reuse that key, so a retry never pays twice.
 * **Timeouts are not failures.** When `wait_timeout_seconds` runs out, the node returns an empty
   result plus the `task_id`; attach **HiAPI Get Task Result** with that id later. The task keeps
-  running on HiAPI's side. Video models can take 15 minutes or more, so raise the wait (or use
-  `-1`) for them.
+  running on HiAPI's side. `-2` (the default) is auto: 30 minutes for video models, 10 minutes for
+  image and audio, so a 20-minute video is not cut short; use `-1` to always wait until the end.
 * **Cancel stops the wait, not the task.** The generation is already billed, so the task id is
   printed to the console.
 * **Status and progress** are printed to the ComfyUI console and shown on the node while polling.
