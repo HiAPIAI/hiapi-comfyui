@@ -205,6 +205,68 @@ class DownloadTests(unittest.TestCase):
                 nodes.media.download_to_temp("https://cdn.test/a.png", "image", "hiapi_test")
 
 
+class FakeClock:
+    def __init__(self):
+        self.now = 0.0
+
+    def time(self):
+        return self.now
+
+    def advance(self, seconds):
+        self.now += seconds
+
+
+class HeartbeatTests(unittest.TestCase):
+    def _waiter(self, budget=1800):
+        clock = FakeClock()
+        lines = []
+        status_patch = mock.patch.object(nodes, "_status", lambda node_id, text: lines.append(text))
+        status_patch.start()
+        self.addCleanup(status_patch.stop)
+        bar_patch = mock.patch.object(nodes, "_progress_bar", lambda node_id: None)
+        bar_patch.start()
+        self.addCleanup(bar_patch.stop)
+        on_status, on_tick = nodes._waiter(None, "t-1", budget, clock=clock.time)
+        return clock, lines, on_status, on_tick
+
+    def test_status_line_repeats_every_30_seconds_without_a_state_change(self):
+        clock, lines, on_status, on_tick = self._waiter()
+        on_status("handling", {})
+        self.assertEqual(lines, ["HiAPI task t-1: handling (0s)"])
+
+        clock.advance(31)  # a 30s heartbeat, not one per 5s poll
+        on_tick(31, "handling", {})
+        self.assertEqual(lines[1], "HiAPI task t-1: handling (31s)")
+
+        clock.advance(30)
+        on_tick(61, "handling", {})
+        self.assertEqual(lines[2], "HiAPI task t-1: handling (1m01s)")
+
+        # A real state change prints at once and restarts the 30s timer.
+        on_status("archiving", {})
+        self.assertEqual(lines[3], "HiAPI task t-1: archiving (1m01s)")
+        clock.advance(20)
+        on_tick(81, "archiving", {})
+        self.assertEqual(len(lines), 4)
+        clock.advance(11)
+        on_tick(92, "archiving", {})
+        self.assertEqual(len(lines), 5)
+
+    def test_polls_inside_the_heartbeat_window_stay_silent(self):
+        clock, lines, on_status, on_tick = self._waiter()
+        on_status("handling", {})
+        for _ in range(5):  # five 5s polls = 25s
+            clock.advance(5)
+            on_tick(clock.now, "handling", {})
+        self.assertEqual(len(lines), 1)
+
+    def test_elapsed_formatting(self):
+        self.assertEqual(nodes._format_elapsed(0), "0s")
+        self.assertEqual(nodes._format_elapsed(45), "45s")
+        self.assertEqual(nodes._format_elapsed(330), "5m30s")
+        self.assertEqual(nodes._format_elapsed(3725), "1h02m05s")
+
+
 class NodeShapeTests(unittest.TestCase):
     def setUp(self):
         patcher = mock.patch.object(catalog, "load_catalog", lambda *a, **k: catalog.load_snapshot())

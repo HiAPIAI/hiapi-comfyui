@@ -26,6 +26,7 @@ LOGGER = logging.getLogger("hiapi.comfyui")
 
 CATEGORY = "HiAPI"
 POLL_INTERVAL_SECONDS = 5.0
+HEARTBEAT_SECONDS = 30
 MAX_WAIT_SECONDS = 7200
 SEED_MAX = 0xFFFFFFFFFFFFFFFF
 
@@ -323,19 +324,45 @@ def _audio_output(url, prefix):
         return None, str(exc)
 
 
-def _waiter(node_id, task_id, budget):
-    """Status text on status changes, a progress bar on every poll."""
-    started = time.time()
+def _format_elapsed(seconds):
+    """45s / 5m30s / 1h02m05s: what a user watching a long wait needs to see."""
+    total = max(0, int(seconds))
+    if total < 60:
+        return f"{total}s"
+    minutes, sec = divmod(total, 60)
+    if minutes < 60:
+        return f"{minutes}m{sec:02d}s"
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours}h{minutes:02d}m{sec:02d}s"
+
+
+def _waiter(node_id, task_id, budget, clock=time.time):
+    """Status text on every state change, plus a heartbeat, plus a progress bar.
+
+    A video task can sit in `handling` for 20 minutes, so reprint the same line
+    every HEARTBEAT_SECONDS: one stale line looks like a hung node in the web UI.
+    """
+    started = clock()
     bar = _progress_bar(node_id)
+    state = {"status": "queued", "last_emit": started}
+
+    def emit(elapsed):
+        state["last_emit"] = clock()
+        _status(node_id, f"HiAPI task {task_id}: {state['status']} ({_format_elapsed(elapsed)})")
 
     def on_status(status, _data):
         _stop_if_interrupted()
-        _status(node_id, f"HiAPI task {task_id}: {status} ({int(time.time() - started)}s)")
+        state["status"] = status
+        emit(clock() - started)
 
-    def on_tick(elapsed, _status_name, _data):
+    def on_tick(elapsed, status, _data):
         _stop_if_interrupted()
+        if status:
+            state["status"] = status
         if budget and budget > 0:
             _update_progress(bar, min(95, elapsed / budget * 100))
+        if clock() - state["last_emit"] >= HEARTBEAT_SECONDS:
+            emit(elapsed)
 
     return on_status, on_tick
 

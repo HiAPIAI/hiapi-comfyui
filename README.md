@@ -143,7 +143,10 @@ For `image-to-image`, copy `examples/example.png` into `ComfyUI/input/` first (t
   image and audio, so a 20-minute video is not cut short; use `-1` to always wait until the end.
 * **Cancel stops the wait, not the task.** The generation is already billed, so the task id is
   printed to the console.
-* **Status and progress** are printed to the ComfyUI console and shown on the node while polling.
+* **Live status.** The node's status line (same text in the ComfyUI console) is updated on every state
+  change and reprinted every 30 seconds while the task runs, e.g.
+  `HiAPI task tk-…: handling (5m30s)` — a 20-minute video is visibly alive instead of one stale line.
+  A progress bar follows the wait budget.
 * **`image` upload** posts the PNG to `POST /v1/uploads` (free) and puts the returned URL into the
   first image field the model declares: `image_urls`, `image_input`, `first_frame_url`,
   `image_url`, `reference_image_urls`.
