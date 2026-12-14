@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import stat
 import tempfile
@@ -40,6 +41,33 @@ class ConfigTests(unittest.TestCase):
         config.save_api_key("hk-second-key-0000")
         self.assertEqual(config.load_config()["api_key"], "hk-second-key-0000")
         self.assertEqual(config.stored_api_key(), "hk-second-key-0000")
+
+    def test_a_stale_world_readable_tmp_is_replaced_not_reused(self):
+        # A crashed run can leave a 0644 tmp (or a symlink) behind; os.open with
+        # O_CREAT alone would keep that mode and expose the new key.
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text("old garbage with a key from a previous run")
+        os.chmod(tmp, 0o644)
+
+        status = config.save_api_key("hk-1234567890abcdef")
+
+        self.assertTrue(status["configured"])
+        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
+        self.assertFalse(tmp.exists())
+        stored = json.loads(self.path.read_text())["api_key"]
+        self.assertEqual(stored, "hk-1234567890abcdef")
+        self.assertNotIn("old garbage", self.path.read_text())
+
+    def test_a_stale_tmp_that_cannot_be_removed_does_not_reuse_it(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.mkdir()  # a directory in the way is at least not readable as a file
+        tmp.joinpath("blocker").write_text("x")
+        with self.assertRaises(OSError):
+            config.save_api_key("hk-1234567890abcdef")
+        self.assertFalse(self.path.exists())
+        self.assertFalse(tmp.joinpath("blocker").read_text().startswith("hk-"))
 
     def test_clear_removes_the_file_and_the_status(self):
         config.save_api_key("hk-clear-me-1234")

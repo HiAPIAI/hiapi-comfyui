@@ -108,6 +108,16 @@ def _remember(key):
 _key_cache = {"key": ""}
 
 
+def _remove_tmp(tmp):
+    """Delete a leftover temp file (file or symlink) before creating a new one."""
+    try:
+        tmp.unlink()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        LOGGER.warning("[HiAPI] could not remove the stale temp file %s: %s", tmp.name, exc)
+
+
 def save_api_key(api_key):
     """Write the key with 0600 permissions. Returns the masked status."""
     key = validate_api_key(api_key)
@@ -119,14 +129,18 @@ def save_api_key(api_key):
     config = load_config()
     config["api_key"] = key
     tmp = path.with_suffix(".tmp")
-    # Create with the final mode first: a 0644 window would leak the key.
-    descriptor = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, FILE_MODE)
+    # A tmp left behind by a crash may be world-readable (or a symlink): remove
+    # it first, then create the new one exclusively with the final mode, so the
+    # key is never written into a file other users could read.
+    _remove_tmp(tmp)
+    descriptor = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE)
     try:
+        os.fchmod(descriptor, FILE_MODE)  # the umask must not widen it either
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             json.dump(config, handle, indent=2)
             handle.write("\n")
     except Exception:
-        tmp.unlink(missing_ok=True)
+        _remove_tmp(tmp)
         raise
     os.chmod(tmp, FILE_MODE)
     os.replace(tmp, path)
