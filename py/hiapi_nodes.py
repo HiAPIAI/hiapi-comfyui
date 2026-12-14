@@ -263,6 +263,7 @@ def _missing_required_message(model, fields, missing):
 
 
 def _result_urls(data):
+    """[(url, declared type, expireAt)] for every downloadable output."""
     outputs = data.get("output") or []
     urls = []
     for item in outputs:
@@ -270,40 +271,66 @@ def _result_urls(data):
             continue
         url = item.get("url")
         if isinstance(url, str) and url.startswith(("http://", "https://")):
-            urls.append((url, item.get("type")))
+            urls.append((url, item.get("type"), item.get("expireAt")))
     return urls
+
+
+def _expire_note(expire_at):
+    """Nothing if the link is still valid, otherwise when it died."""
+    try:
+        timestamp = float(expire_at)
+    except (TypeError, ValueError):
+        return None
+    if timestamp > time.time():
+        return None
+    return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(timestamp))
 
 
 def build_outputs(data, task_id, wanted=None, prefix="result"):
     """(output_url, image, video, audio, task_id) from a finished task."""
     wanted = set(SLOTS.values()) if wanted is None else set(wanted)
     entries = _result_urls(data)
-    output_url = "\n".join(url for url, _ in entries)
+    output_url = "\n".join(url for url, _declared, _expire in entries)
 
     image = video = audio = None
     failures = []
+    expired = []
     image_urls = []
-    for url, declared in entries:
+    for url, declared, expire_at in entries:
         kind = media.url_kind(url, declared)
         if kind == "image" and "image" in wanted:
-            image_urls.append(url)
+            image_urls.append((url, expire_at))
         elif kind == "video" and "video" in wanted and video is None:
             video, failure = _video_output(url, prefix)
             if failure:
                 failures.append(f"video ({failure})")
+                expired.append(_expire_note(expire_at))
         elif kind == "audio" and "audio" in wanted and audio is None:
             audio, failure = _audio_output(url, prefix)
             if failure:
                 failures.append(f"audio ({failure})")
+                expired.append(_expire_note(expire_at))
 
     if image_urls:
         try:
-            paths = [media.download_to_temp(url, "image", prefix) for url in image_urls]
+            paths = [media.download_to_temp(url, "image", prefix) for url, _expire in image_urls]
             image = media.image_files_to_tensor(paths)
         except Exception as exc:
             failures.append(f"image ({exc})")
+            for _url, expire_at in image_urls:
+                expired.append(_expire_note(expire_at))
 
     if failures:
+        notes = [note for note in expired if note]
+        if notes:
+            # Telling the user to re-read an expired link would waste their time.
+            raise HiAPIError(
+                f"HiAPI task {task_id} finished, but its result link expired on {notes[0]} before it could be "
+                f"fetched ({', '.join(failures)}). Temporary results last about 7 days: generate again if you "
+                f"still need the file, or ask for \"storage\": \"persistent\" next time.",
+                code="result_expired",
+                task_id=task_id,
+            )
         # The generation is done and billed, so say how to get the result back
         # without paying for a second run.
         raise HiAPIError(

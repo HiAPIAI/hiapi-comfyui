@@ -275,6 +275,31 @@ class BuildOutputsTests(unittest.TestCase):
         self.assertIsNone(audio)
         self.assertEqual(task_id, "t-10")
 
+    def test_a_failed_download_says_the_link_expired_when_it_did(self):
+        data = {
+            "status": "success",
+            "output": [{"url": "https://cdn.test/a.png", "type": "image", "expireAt": 1_700_000_000}],
+        }
+        with mock.patch.object(nodes.media, "download_to_temp", side_effect=RuntimeError("HTTP 404")):
+            with self.assertRaises(HiAPIError) as raised:
+                nodes.build_outputs(data, "t-12", {"image"})
+        message = str(raised.exception)
+        self.assertIn("expired", message)
+        self.assertIn("2023-11-14", message)  # a real timestamp from the API, in UTC
+        self.assertIn("persistent", message)
+        self.assertNotIn("Get Task Result", message)  # re-reading an expired link cannot help
+
+    def test_an_unexpired_failed_download_still_points_at_get_task_result(self):
+        future = int(__import__("time").time()) + 3600
+        data = {
+            "status": "success",
+            "output": [{"url": "https://cdn.test/a.png", "type": "image", "expireAt": future}],
+        }
+        with mock.patch.object(nodes.media, "download_to_temp", side_effect=RuntimeError("TLS reset")):
+            with self.assertRaises(HiAPIError) as raised:
+                nodes.build_outputs(data, "t-13", {"image"})
+        self.assertIn("Get Task Result", str(raised.exception))
+
     def test_download_failure_points_at_the_task_id_instead_of_a_blank_image(self):
         data = {"status": "success", "output": [{"url": "https://cdn.test/a.png", "type": "image"}]}
         with mock.patch.object(nodes.media, "download_to_temp", side_effect=RuntimeError("TLS reset")):
