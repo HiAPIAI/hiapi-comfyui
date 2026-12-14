@@ -73,6 +73,50 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(catalog.image_field("seedance-2.0-mini", snapshot), "first_frame_url")
         self.assertIsNone(catalog.image_field("flux-2-klein-4b/text-to-image", snapshot))
 
+    def test_image_field_never_points_at_a_video_or_audio_url(self):
+        snapshot = catalog.load_snapshot()
+        # Only non-image media is required: no image socket may be advertised.
+        for model_id in (
+            "bria-vrmbg-3/video-background-removal",
+            "kling-3.0-omni/transformation",
+            "seedance-2.5/reference-to-video",
+            "wan2.7-video/text-to-video",
+            "seed-audio-1.5/stem-separation",
+        ):
+            field = catalog.image_field(model_id, snapshot)
+            if model_id == "seedance-2.5/reference-to-video":
+                # This one really does take reference images, next to a required video.
+                self.assertEqual(field, "reference_image_urls")
+            else:
+                self.assertIsNone(field, model_id)
+        # A real image field next to a required video/audio link is still filled.
+        self.assertEqual(catalog.image_field("happywan/edit-video", snapshot), "reference_image_urls")
+        self.assertEqual(catalog.image_field("ltx-2.5-fast/audio-to-video", snapshot), "image_url")
+        self.assertEqual(catalog.image_field("flux-1-fill-pro", snapshot), "image")
+        self.assertEqual(catalog.image_field("google-virtual-try-on", snapshot), "person_image_url")
+
+    def test_is_image_field_judges_by_name_and_type(self):
+        self.assertTrue(catalog.is_image_field({"name": "image_urls", "type": "string[]"}))
+        self.assertTrue(catalog.is_image_field({"name": "first_frame_url", "type": "string"}))
+        self.assertTrue(catalog.is_image_field({"name": "mask_url", "type": "string"}))
+        self.assertTrue(catalog.is_image_field({"name": "reference_image_urls", "type": "string[]"}))
+        self.assertFalse(catalog.is_image_field({"name": "video_url", "type": "string"}))
+        self.assertFalse(catalog.is_image_field({"name": "video_urls", "type": "string[]"}))
+        self.assertFalse(catalog.is_image_field({"name": "audio_url", "type": "string"}))
+        self.assertFalse(catalog.is_image_field({"name": "reference_video_urls", "type": "string[]"}))
+        self.assertFalse(catalog.is_image_field({"name": "reference_audio_urls", "type": "string[]"}))
+        self.assertFalse(catalog.is_image_field({"name": "image_prompt", "type": "string"}))
+        self.assertFalse(catalog.is_image_field({"name": "image_size", "type": "enum"}))
+        self.assertFalse(catalog.is_image_field({"name": "keyframes", "type": "array"}))
+
+    def test_no_video_or_audio_url_field_in_the_snapshot_is_treated_as_an_image(self):
+        snapshot = catalog.load_snapshot()
+        for model in catalog.selectable_models(snapshot):
+            for field in model.get("input") or []:
+                name = str(field.get("name") or "")
+                if "video" in name or "audio" in name or "subtitle" in name:
+                    self.assertFalse(catalog.is_image_field(field), f"{model['id']}:{name}")
+
     def test_required_fields_for_a_video_model(self):
         snapshot = catalog.load_snapshot()
         required = catalog.required_fields("seedance-2.0-mini", snapshot)

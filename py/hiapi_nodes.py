@@ -231,7 +231,11 @@ def build_inputs(client, model, prompt, params, seed, image, node_id=None):
     if image is not None:
         field = catalog.image_field(model)
         if not field:
-            LOGGER.warning("[HiAPI] %s takes no image input; the wired IMAGE is ignored", model)
+            LOGGER.warning(
+                "[HiAPI] %s declares no image field; the wired IMAGE is ignored (video/audio URLs go in params_json)",
+                model,
+            )
+            _status(node_id, f"{model} takes no image input; the wired IMAGE is ignored")
         elif field in inputs and params.get(field):
             LOGGER.info("[HiAPI] %s: keeping the %s value from params_json, not uploading the wired image", model, field)
         else:
@@ -242,12 +246,27 @@ def build_inputs(client, model, prompt, params, seed, image, node_id=None):
     _check_enums(model, inputs)
     missing = _missing_required(model, inputs)
     if missing:
-        raise HiAPIError(
-            f"{model} needs {', '.join(missing)}. Wire an IMAGE input, fill it in params_json, "
-            f"or pick another model.",
-            code="missing_input",
-        )
+        raise HiAPIError(_missing_required_message(model, fields, missing), code="missing_input")
     return inputs
+
+
+def _missing_required_message(model, fields, missing):
+    """Say what to do for each missing field, without pointing at the IMAGE socket
+    when the field wants a video or audio link."""
+    parts = []
+    for name in missing:
+        field = fields.get(name) or {}
+        if catalog.is_image_field(field):
+            parts.append(f"{name} (an image: wire an IMAGE input or set it in params_json)")
+        elif catalog.is_url_field(field):
+            kind = catalog.url_field_kind(field)
+            parts.append(
+                f"{name} (a {kind} URL: HiAPI needs a link, so paste one into params_json; "
+                f"an IMAGE input cannot fill it)"
+            )
+        else:
+            parts.append(f"{name} (set it in params_json)")
+    return f"{model} is missing required input: {', '.join(parts)}."
 
 
 def _result_urls(data):

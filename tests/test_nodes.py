@@ -75,6 +75,46 @@ class BuildInputsTests(unittest.TestCase):
         with self.assertRaises(HiAPIError) as raised:
             nodes.build_inputs(client, "flux-2-klein-4b/image-to-image", "edit", {}, 0, None)
         self.assertIn("image_urls", str(raised.exception))
+        self.assertIn("wire an IMAGE input", str(raised.exception))
+        self.assertEqual(client.uploads, [])
+
+    def test_video_model_never_gets_the_wired_image_and_asks_for_a_url(self):
+        client = FakeClient()
+        with mock.patch.object(nodes.media, "tensor_to_png_bytes", return_value=b"png"):
+            with self.assertRaises(HiAPIError) as raised:
+                nodes.build_inputs(client, "bria-vrmbg-3/video-background-removal", "remove the background",
+                                   {}, 0, mock.Mock())
+        message = str(raised.exception)
+        self.assertIn("video_url", message)
+        self.assertIn("video URL", message)
+        self.assertIn("params_json", message)
+        self.assertNotIn("wire an IMAGE input", message)
+        self.assertEqual(client.uploads, [])  # nothing uploaded before the paid request is refused
+
+    def test_image_still_lands_in_the_image_field_next_to_a_required_video(self):
+        client = FakeClient()
+        with mock.patch.object(nodes.media, "tensor_to_png_bytes", return_value=b"png"):
+            inputs = nodes.build_inputs(
+                client,
+                "happywan/edit-video",
+                "make it night",
+                {"video_url": "https://cdn.test/clip.mp4"},
+                0,
+                mock.Mock(),
+            )
+        self.assertEqual(inputs["video_url"], "https://cdn.test/clip.mp4")
+        self.assertEqual(inputs["reference_image_urls"], ["https://cdn.test/upload1.png"])
+
+    def test_audio_url_error_does_not_point_at_the_image_socket(self):
+        client = FakeClient()
+        with mock.patch.object(nodes.media, "tensor_to_png_bytes", return_value=b"png"):
+            with self.assertRaises(HiAPIError) as raised:
+                nodes.build_inputs(client, "seed-audio-1.5/stem-separation", "vocals", {"output_format": "wav"},
+                                   0, mock.Mock())
+        message = str(raised.exception)
+        self.assertIn("audio_url", message)
+        self.assertIn("audio URL", message)
+        self.assertNotIn("'audio_url' (an image", message)
         self.assertEqual(client.uploads, [])
 
     def test_invalid_enum_is_rejected_with_the_allowed_values(self):

@@ -31,17 +31,41 @@ SUPPORTED_CATEGORIES = ("image", "video", "audio")
 
 # Fields the node itself fills, so they are never pre-filled as defaults.
 RESERVED_FIELDS = ("prompt", "seed")
-# Input fields that carry a reference image, most specific first. The first
-# one present in the model schema is the one the `image` socket fills.
+# Input fields that carry a reference image. Only these get the wired IMAGE; a
+# video/audio URL field must be filled by the user (an uploaded PNG in
+# video_url is a guaranteed 422 at best). Most specific first.
 IMAGE_FIELD_CANDIDATES = (
     "image_urls",
     "image_input",
-    "first_frame_url",
     "image_url",
-    "reference_image_urls",
-    "init_image_url",
+    "images",
+    "image",
+    "input_image",
+    "first_frame_url",
+    "first_frame_image",
     "last_frame_url",
+    "last_frame_image",
+    "start_image_url",
+    "end_image_url",
+    "reference_image_urls",
+    "reference_image_url",
+    "reference_image",
+    "mask_url",
+    "mask",
+    "markup_url",
+    "init_image_url",
+    "person_image_url",
+    "product_image_url",
+    "model_image",
+    "garment_image",
+    "style_image",
+    "subject_image",
 )
+# Names that look like image fields but carry a prompt or an enum, never a URL.
+IMAGE_FIELD_EXCLUDE = frozenset({"image_prompt", "image_size", "num_images", "images_per_prompt"})
+# Name fragments that still mean "this is a picture" for models added later.
+IMAGE_NAME_TOKENS = ("image", "mask", "markup")
+IMAGE_NAME_SUFFIXES = ("_url", "_urls", "_image", "_images")
 
 _lock = threading.Lock()
 _state = {"catalog": None, "loaded_at": 0.0, "source": None}
@@ -226,8 +250,40 @@ def model_inputs(model_id, catalog=None):
 
 
 def _is_media_field(field):
+    """A field that takes a URL rather than a plain value."""
     name = str(field.get("name") or "")
     return name in IMAGE_FIELD_CANDIDATES or name.endswith("_url") or name.endswith("_urls")
+
+
+def is_image_field(field):
+    """True only for fields that really take a picture URL.
+
+    Judged by name, not by "any *_url": `video_url`, `audio_url`,
+    `reference_video_urls` and friends must never receive an uploaded PNG.
+    """
+    name = str(field.get("name") or "")
+    if not name or name in IMAGE_FIELD_EXCLUDE:
+        return False
+    if str(field.get("type") or "") not in ("string", "string[]"):
+        return False
+    if name in IMAGE_FIELD_CANDIDATES:
+        return True
+    return any(token in name for token in IMAGE_NAME_TOKENS) and name.endswith(IMAGE_NAME_SUFFIXES)
+
+
+def is_url_field(field):
+    """A URL field that is not an image one: video, audio, files."""
+    name = str(field.get("name") or "")
+    return bool(name) and _is_media_field(field) and not is_image_field(field)
+
+
+def url_field_kind(field):
+    """human word for the missing-required error message"""
+    name = str(field.get("name") or "").lower()
+    for token in ("video", "audio", "subtitle", "file", "link"):
+        if token in name:
+            return token
+    return "media"
 
 
 def default_params(model_id, catalog=None):
@@ -245,16 +301,13 @@ def default_params(model_id, catalog=None):
 def image_field(model_id, catalog=None):
     """Which schema field the wired IMAGE goes into, if any.
 
-    Only fields the schema actually declares are considered, so an image
-    socket on a text-only model never invents a parameter.
+    Only fields the schema declares as image fields are considered, so a video
+    or audio model never gets an uploaded PNG in its required media field.
     """
     fields = {str(f.get("name")): f for f in model_inputs(model_id, catalog)}
-    ordered = []
-    for name in IMAGE_FIELD_CANDIDATES:
-        if name in fields:
-            ordered.append(name)
-    for name in fields:
-        if name not in ordered and _is_media_field(fields[name]):
+    ordered = [name for name in IMAGE_FIELD_CANDIDATES if name in fields]
+    for name, field in fields.items():
+        if name not in ordered and is_image_field(field):
             ordered.append(name)
     if not ordered:
         return None
