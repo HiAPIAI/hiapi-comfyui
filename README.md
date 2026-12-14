@@ -174,6 +174,23 @@ second of video, per song, per second of speech. The free endpoints the plugin a
 (`/v1/account/balance`, `/v1/uploads`, the model index) cost nothing. Stop a workflow before it
 queues if a run is expensive.
 
+## Shared or remote ComfyUI
+
+A key saved on the server belongs to the server, not to the person clicking Queue: **everyone who
+can submit a workflow can spend that key's balance**. That is fine for your own machine and wrong
+for a shared one.
+
+* Saving a key from the browser is accepted only from `127.0.0.1` / `::1`. Requests coming from
+  another machine get `403` and are told to use the environment variable; set
+  `HIAPI_ALLOW_REMOTE_CONFIG=1` on the server only if you have your own authentication in front.
+* For a shared or hosted instance, prefer `HIAPI_API_KEY` in the server environment (read-only for
+  users), or deploy one ComfyUI per person with their own key.
+* A shared instance with a server key needs authentication in front of ComfyUI (reverse proxy,
+  VPN, or ComfyUI's own user system) — the plugin cannot tell your users apart, and it bills them
+  all to the same key. There is no per-user quota in the plugin.
+* The settings field only ever shows a mask (`hk-…abcd`); the key itself is written to
+  `user/hiapi/config.json` (mode 600) and never into a workflow or a generated file.
+
 ## Troubleshooting
 
 | Symptom | Fix |
@@ -236,6 +253,9 @@ HiAPI ComfyUI 插件只有两个节点：
 
 - key 不进节点、不进工作流：在 ComfyUI **设置 → HiAPI API key** 粘贴一次（存到
   `ComfyUI/user/hiapi/config.json`，权限 600），或设置环境变量 `HIAPI_API_KEY`（优先）。
+- 共享/远程实例：服务器上的 key 会被所有能提交工作流的人共用并扣费。设置面板保存 key 默认只接受
+  本机（127.0.0.1 / ::1）请求，其他机器返回 403；多人共用请各自部署一份，或在外层加鉴权，线上
+  机器用环境变量 `HIAPI_API_KEY` 而不是面板保存。
 - 一次运行只用一个幂等键，网络重试不会重复扣费；超时不算失败，会输出 `task_id`，之后用
   Get Task Result 取回。
 - 模型列表来自 https://hiapi.ai/docs/models.json（后台线程拉取，缓存 24 小时，离线用包里的快照），
