@@ -157,8 +157,12 @@ class HiAPIClient:
 
     # -- endpoints --------------------------------------------------------
     def create_task(self, model, inputs, idempotency_key=None, callback_url=None,
-                    storage=None, attempts=SUBMIT_ATTEMPTS, sleep=time.sleep):
-        """POST /v1/tasks. Returns the task id.
+                    storage=None, route=None, attempts=SUBMIT_ATTEMPTS, sleep=time.sleep):
+        """POST /v1/tasks. Returns (task id, idempotency key).
+
+        `route` is the documented top-level field for the `model@route` spelling
+        in the catalog (`@` is the legacy form). It participates in the
+        idempotency hash, so it must be part of the same request body.
 
         Retries (same Idempotency-Key) on network errors, timeouts, 409 (the
         previous attempt is still being accepted) and 5xx. Everything else is
@@ -166,6 +170,8 @@ class HiAPIClient:
         """
         key = idempotency_key or new_idempotency_key()
         payload = {"model": model, "input": inputs}
+        if route:
+            payload["route"] = route
         if callback_url:
             payload["callback"] = {"url": callback_url}
         if storage:

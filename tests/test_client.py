@@ -143,6 +143,20 @@ class CreateTaskTests(unittest.TestCase):
         self.assertEqual(task_id, "t-5")
         self.assertEqual(set(session.idempotency_keys), {key})
 
+    def test_route_is_sent_as_a_top_level_field(self):
+        session = FakeSession([FakeResponse(200, {"code": 200, "data": {"taskId": "t-route"}})])
+        client = make_client(session)
+        client.create_task("gpt-image-2.5-flare", {"prompt": "x"}, route="pro", sleep=lambda _s: None)
+        body = session.calls[0]["json"]
+        self.assertEqual(body["model"], "gpt-image-2.5-flare")
+        self.assertEqual(body["route"], "pro")
+
+    def test_no_route_field_when_the_model_has_no_route(self):
+        session = FakeSession([FakeResponse(200, {"code": 200, "data": {"taskId": "t-plain"}})])
+        client = make_client(session)
+        client.create_task("flux-2-klein-4b/text-to-image", {"prompt": "x"}, sleep=lambda _s: None)
+        self.assertNotIn("route", session.calls[0]["json"])
+
     def test_422_is_not_retried(self):
         session = FakeSession(
             [FakeResponse(422, {"code": 422, "message": "input.image_urls is required"})]

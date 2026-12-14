@@ -155,6 +155,9 @@ For `image-to-image`, copy `examples/example.png` into `ComfyUI/input/` first (t
   change and reprinted every 30 seconds while the task runs, e.g.
   `HiAPI task tk-…: handling (5m30s)` — a 20-minute video is visibly alive instead of one stale line.
   A progress bar follows the wait budget.
+* **Model routes.** Some catalog ids carry a route (`gpt-image-2.5-flare@pro`). The dropdown keeps
+  that spelling; the request splits it into the documented top-level `route` field, so a new route
+  keeps working without a plugin update.
 * **`image` upload** posts the PNG to `POST /v1/uploads` (free) and puts the returned URL into the
   first image field the model declares: `image_urls`, `image_input`, `first_frame_url`,
   `image_url`, `reference_image_urls`.

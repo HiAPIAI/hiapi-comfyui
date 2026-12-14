@@ -57,6 +57,15 @@ class CatalogTests(unittest.TestCase):
         self.assertTrue(self.cache_file.is_file())
         self.assertEqual(json.loads(self.cache_file.read_text())["models"][0]["id"], "b/model")
 
+    def test_split_route_turns_the_catalog_spelling_into_a_top_level_route(self):
+        self.assertEqual(catalog.split_route("gpt-image-2.5-flare@pro"), ("gpt-image-2.5-flare", "pro"))
+        self.assertEqual(catalog.split_route("gpt-image-2/text-to-image@ext"),
+                         ("gpt-image-2/text-to-image", "ext"))
+        self.assertEqual(catalog.split_route("flux-2-klein-4b/text-to-image"),
+                         ("flux-2-klein-4b/text-to-image", None))
+        self.assertEqual(catalog.split_route(""), ("", None))
+        self.assertEqual(catalog.split_route("@weird"), ("@weird", None))
+
     def test_defaults_skip_prompt_seed_and_media_fields(self):
         snapshot = catalog.load_snapshot()
         params = catalog.default_params("flux-2-klein-4b/image-to-image", snapshot)

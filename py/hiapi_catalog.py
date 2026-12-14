@@ -320,6 +320,19 @@ def required_fields(model_id, catalog=None):
     return [str(f.get("name")) for f in model_inputs(model_id, catalog) if f.get("required")]
 
 
+def split_route(model_id):
+    """`gpt-image-2.5-flare@pro` -> ("gpt-image-2.5-flare", "pro").
+
+    The catalog still spells routes with `@`, while the task API takes an
+    optional top-level `route` field (documented as the preferred spelling).
+    The dropdown keeps the catalog id so it stays one click."""
+    model_id = str(model_id or "")
+    base, separator, route = model_id.rpartition("@")
+    if separator and base and route:
+        return base, route
+    return model_id, None
+
+
 def describe(model):
     """Short "category · price" hint used in logs and the JS tooltips."""
     category = model.get("category") or "?"

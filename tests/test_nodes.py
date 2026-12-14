@@ -171,6 +171,41 @@ class GuardRailTests(unittest.TestCase):
         self.assertEqual(nodes._linked_outputs(None, "1"), {"image", "video", "audio"})
 
 
+class SubmitTests(unittest.TestCase):
+    def test_submit_splits_the_route_from_the_model_id(self):
+        class RecordingClient:
+            def __init__(self):
+                self.calls = []
+
+            def create_task(self, model, inputs, idempotency_key=None, route=None, **_kwargs):
+                self.calls.append({"model": model, "route": route, "key": idempotency_key})
+                return "tk-1", idempotency_key
+
+        client = RecordingClient()
+        with mock.patch.object(nodes, "_status", lambda node_id, text: None):
+            task_id = nodes._submit(client, "gpt-image-2.5-flare@pro", {"prompt": "x"}, None)
+
+        self.assertEqual(task_id, "tk-1")
+        self.assertEqual(client.calls[0]["model"], "gpt-image-2.5-flare")
+        self.assertEqual(client.calls[0]["route"], "pro")
+        self.assertTrue(client.calls[0]["key"])
+
+    def test_submit_without_a_route_sends_none(self):
+        class RecordingClient:
+            def __init__(self):
+                self.calls = []
+
+            def create_task(self, model, inputs, idempotency_key=None, route=None, **_kwargs):
+                self.calls.append({"model": model, "route": route})
+                return "tk-2", idempotency_key
+
+        client = RecordingClient()
+        with mock.patch.object(nodes, "_status", lambda node_id, text: None):
+            nodes._submit(client, "flux-2-klein-4b/text-to-image", {"prompt": "x"}, None)
+        self.assertEqual(client.calls[0]["model"], "flux-2-klein-4b/text-to-image")
+        self.assertIsNone(client.calls[0]["route"])
+
+
 class WaitTests(unittest.TestCase):
     def test_cancel_reports_the_task_id_and_how_to_get_the_result(self):
         class Interrupt(BaseException):
