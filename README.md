@@ -53,8 +53,10 @@ to share.
 2. Connect `HiAPI Task.image` → `Save Image.images`, or `HiAPI Task.video` → `Save Video.video`.
 3. Pick a model, e.g. `flux-2-klein-4b/text-to-image`, type a prompt, queue.
 
-`params_json` starts with the selected model's schema defaults, so the first run works without
-touching it. Press **HiAPI defaults** on the node to regenerate them after editing.
+`params_json` can stay empty: empty means "use the selected model's schema defaults", so the first
+run works without touching it. Picking a different model fills in that model's defaults (unless you
+edited the field), and **HiAPI defaults** refills them at any time. Loading a workflow or refreshing
+the model catalog never rewrites `params_json`.
 
 ## Node inputs
 

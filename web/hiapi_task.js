@@ -58,6 +58,10 @@ function modelWidget(node) {
   return node.widgets?.find((widget) => widget.name === "model");
 }
 
+// Writes params_json for the selected model. Only ever called from a user
+// action (changing the model widget, pressing "HiAPI defaults"): loading a
+// workflow or the model catalog arriving in the background must not touch the
+// saved text, and an empty field keeps meaning "use the server-side defaults".
 function syncParams(node, { force = false } = {}) {
   const params = paramsWidget(node);
   const model = modelWidget(node);
@@ -78,14 +82,31 @@ function install(node) {
   if (node._hiapiInstalled) return;
   node._hiapiInstalled = true;
 
+  // A workflow being restored sets widget values without firing callbacks, but
+  // keep the guard in case a future frontend does: never rewrite saved params.
+  node._hiapiRestoring = false;
+  const onConfigure = node.onConfigure;
+  node.onConfigure = function (...args) {
+    this._hiapiRestoring = true;
+    try {
+      return onConfigure?.apply(this, args);
+    } finally {
+      this._hiapiRestoring = false;
+    }
+  };
+
   const model = modelWidget(node);
   if (model) {
     const original = model.callback;
     model.callback = function (...args) {
       const result = original?.apply(this, args);
+      if (node._hiapiRestoring) return result;
       const hint = describeFields(model.value);
       if (hint) console.info(`[HiAPI] ${model.value}: ${hint}`);
-      Promise.resolve(loadCatalog()).then(() => syncParams(node));
+      // The user picked a model: fill this model's defaults (unless edited).
+      Promise.resolve(loadCatalog()).then(() => {
+        if (!node._hiapiRestoring) syncParams(node);
+      });
       return result;
     };
   }
@@ -101,7 +122,8 @@ function install(node) {
     }
   }
 
-  Promise.resolve(loadCatalog()).then(() => syncParams(node, { force: false }));
+  // Preload the catalog so the first model change is instant; nothing is written.
+  Promise.resolve(loadCatalog());
 }
 
 app.registerExtension({
