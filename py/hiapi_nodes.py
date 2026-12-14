@@ -314,7 +314,7 @@ def _waiter(node_id, task_id, budget):
 
 def _submit(client, model, inputs, node_id):
     key = new_idempotency_key()
-    _status(node_id, f"submitting {model} to HiAPI")
+    _status(node_id, f"submitting {model} ({catalog.describe(catalog.get_model(model) or {})}) to HiAPI")
     task_id, _key = client.create_task(model, inputs, idempotency_key=key)
     _status(node_id, f"HiAPI task {task_id} queued for {model}")
     return task_id

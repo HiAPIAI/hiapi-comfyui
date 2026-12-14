@@ -11,12 +11,10 @@ same key, which makes the replay free instead of a second paid task.
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import time
 import uuid
-
 import requests
 
 LOGGER = logging.getLogger("hiapi.comfyui")
@@ -333,7 +331,3 @@ def error_text(exc):
     """A message for the ComfyUI node UI."""
     text = str(exc) or exc.__class__.__name__
     return f"HiAPI: {text}"
-
-
-def _json_default(value):
-    return json.loads(json.dumps(value, default=str))
