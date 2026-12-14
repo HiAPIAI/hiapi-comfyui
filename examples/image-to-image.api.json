@@ -1,0 +1,42 @@
+{
+  "1": {
+    "inputs": {
+      "image": "example.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "Load Image"
+    }
+  },
+  "2": {
+    "inputs": {
+      "api_key": "",
+      "model": "flux-2-klein-4b/image-to-image",
+      "prompt": "the same fox, now in a rainy neon city street at night",
+      "params_json": "{\n  \"resolution\": \"1 MP\",\n  \"aspect_ratio\": \"match_input_image\",\n  \"output_format\": \"png\"\n}",
+      "seed": 0,
+      "wait_timeout_seconds": 600,
+      "image": [
+        "1",
+        0
+      ]
+    },
+    "class_type": "HiAPITask",
+    "_meta": {
+      "title": "HiAPI Task"
+    }
+  },
+  "3": {
+    "inputs": {
+      "filename_prefix": "hiapi_i2i",
+      "images": [
+        "2",
+        1
+      ]
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save Image"
+    }
+  }
+}
