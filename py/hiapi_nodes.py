@@ -12,6 +12,7 @@ import logging
 import time
 
 from . import hiapi_catalog as catalog
+from . import hiapi_config as key_store
 from . import hiapi_media as media
 from .hiapi_api import (
     HiAPIClient,
@@ -56,7 +57,12 @@ OUTPUT_NAMES = ("output_url", "image", "video", "audio", "task_id")
 # helpers
 # --------------------------------------------------------------------------
 def _status(node_id, text):
-    """Status line on the node and in the ComfyUI log. Never fails a run."""
+    """Status line on the node and in the ComfyUI log. Never fails a run.
+
+    Everything shown here is redacted first: node status is user-visible and
+    error strings from upstream can echo the Authorization header.
+    """
+    text = key_store.redact(text)
     print(f"[HiAPI] {text}", flush=True)
     if node_id is None:
         return
@@ -346,7 +352,7 @@ def _video_output(url, prefix):
     try:
         path = media.download_to_temp(url, "video", prefix)
     except Exception as exc:
-        LOGGER.warning("[HiAPI] could not download the result video (%s)", exc)
+        LOGGER.warning("[HiAPI] could not download the result video (%s)", key_store.redact(exc))
         return None, str(exc)
     value = media.video_value_from_file(path)
     if value is not None:
@@ -359,7 +365,7 @@ def _audio_output(url, prefix):
         path = media.download_to_temp(url, "audio", prefix)
         return media.audio_tensor_from_file(path), None
     except Exception as exc:
-        LOGGER.warning("[HiAPI] could not load the result audio (%s)", exc)
+        LOGGER.warning("[HiAPI] could not load the result audio (%s)", key_store.redact(exc))
         return None, str(exc)
 
 
@@ -525,7 +531,7 @@ class HiAPITask:
             wanted = _linked_outputs(prompt_graph, node_id)
             return build_outputs(data, task_id, wanted, prefix="hiapi")
         except HiAPIError as exc:
-            LOGGER.error("[HiAPI] %s", exc)
+            LOGGER.error("[HiAPI] %s", key_store.redact(exc))
             raise RuntimeError(error_text(exc)) from exc
 
 
@@ -569,5 +575,5 @@ class HiAPIGetTaskResult:
             wanted = _linked_outputs(prompt_graph, unique_id)
             return build_outputs(data, task_id, wanted, prefix="hiapi_result")
         except HiAPIError as exc:
-            LOGGER.error("[HiAPI] %s", exc)
+            LOGGER.error("[HiAPI] %s", key_store.redact(exc))
             raise RuntimeError(error_text(exc)) from exc

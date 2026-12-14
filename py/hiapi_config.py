@@ -18,6 +18,14 @@ ENV_API_KEY = "HIAPI_API_KEY"
 CONFIG_DIRNAME = "hiapi"
 CONFIG_FILENAME = "config.json"
 FILE_MODE = 0o600
+KEY_MIN_LENGTH = 8
+MASK = "hk-\u2026"
+# Never contains the key itself: this text ends up in the UI and the log.
+KEY_FORMAT_ERROR = (
+    "The HiAPI API key is not usable: it contains whitespace, control or non-ASCII characters "
+    "(a newline from a copy-paste is the usual cause), or it is shorter than "
+    f"{KEY_MIN_LENGTH} characters. Copy it again from https://hiapi.ai/en/dashboard/api-keys."
+)
 
 
 def config_path():
@@ -48,9 +56,61 @@ def stored_api_key():
     return str(load_config().get("api_key") or "").strip()
 
 
+def validate_api_key(api_key):
+    """Strip the key and reject anything requests cannot put in a header.
+
+    A key with an inner newline makes `requests` raise InvalidHeader, and that
+    error text contains the whole header value — so it never gets that far.
+    """
+    key = str(api_key or "").strip()
+    if not key:
+        return ""
+    if len(key) < KEY_MIN_LENGTH:
+        raise ValueError(KEY_FORMAT_ERROR)
+    for character in key:
+        if character.isspace() or ord(character) < 0x21 or ord(character) > 0x7E:
+            raise ValueError(KEY_FORMAT_ERROR)
+    return key
+
+
+def mask_key(api_key):
+    """`hk-…abcd` for display. Short values are masked completely."""
+    key = str(api_key or "")
+    return f"{MASK}{key[-4:]}" if len(key) >= 4 else MASK
+
+
+def redact(text):
+    """Replace the current key (environment or stored) wherever it shows up.
+
+    Upstream error bodies and `requests` exceptions can echo the Authorization
+    header; nothing this plugin prints or logs may contain it.
+    """
+    text = str(text or "")
+    if not text:
+        return text
+    candidates = []
+    env_key = (os.environ.get(ENV_API_KEY) or "").strip()
+    if env_key:
+        candidates.append(env_key)
+    cached = _key_cache.get("key")
+    if cached and cached not in candidates:
+        candidates.append(cached)
+    for key in candidates:
+        if len(key) >= KEY_MIN_LENGTH and key in text:
+            text = text.replace(key, mask_key(key))
+    return text
+
+
+def _remember(key):
+    _key_cache["key"] = key or ""
+
+
+_key_cache = {"key": ""}
+
+
 def save_api_key(api_key):
     """Write the key with 0600 permissions. Returns the masked status."""
-    key = str(api_key or "").strip()
+    key = validate_api_key(api_key)
     path = config_path()
     if not key:
         clear_api_key()
@@ -71,6 +131,7 @@ def save_api_key(api_key):
     os.chmod(tmp, FILE_MODE)
     os.replace(tmp, path)
     os.chmod(path, FILE_MODE)
+    _remember(key)
     LOGGER.info("[HiAPI] API key saved to %s", path)
     return masked_status()
 
@@ -91,6 +152,7 @@ def clear_api_key():
                 path.unlink(missing_ok=True)
             except OSError as exc:
                 LOGGER.warning("[HiAPI] could not delete %s: %s", path, exc)
+    _remember("")
 
 
 def masked_status():
@@ -99,5 +161,6 @@ def masked_status():
         return {"configured": True, "source": "env", "last4": None}
     key = stored_api_key()
     if key:
+        _remember(key)
         return {"configured": True, "source": "settings", "last4": key[-4:]}
     return {"configured": False, "source": "none", "last4": None}

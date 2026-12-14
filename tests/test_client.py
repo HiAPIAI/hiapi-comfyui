@@ -193,7 +193,7 @@ class CreateTaskTests(unittest.TestCase):
         os.environ["HIAPI_API_KEY"] = "hk-from-env"
         try:
             self.assertEqual(resolve_api_key(""), "hk-from-env")
-            self.assertEqual(resolve_api_key("  hk-node  "), "hk-node")
+            self.assertEqual(resolve_api_key("  hk-node-1234  "), "hk-node-1234")
         finally:
             os.environ.pop("HIAPI_API_KEY", None)
 

@@ -71,12 +71,12 @@ def register_routes():
         key = body.get("api_key")
         if not isinstance(key, str):
             return web.json_response({"error": "api_key must be a string"}, status=400)
-        if key.strip() and len(key.strip()) < 8:
-            return web.json_response({"error": "that does not look like a HiAPI API key"}, status=400)
         try:
             status = config.save_api_key(key)
+        except ValueError as exc:  # the message never contains the key
+            return web.json_response({"error": str(exc)}, status=400)
         except OSError as exc:
-            LOGGER.error("[HiAPI] could not save the API key: %s", exc)
+            LOGGER.error("[HiAPI] could not save the API key: %s", config.redact(exc))
             return web.json_response({"error": f"could not write the config file: {exc}"}, status=500)
         return web.json_response(status)
 

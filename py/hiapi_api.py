@@ -76,15 +76,16 @@ def resolve_api_key(value=None):
 
     Order: the `HIAPI_API_KEY` environment variable, then whatever the user
     saved in ComfyUI's settings (stored by the plugin in `user/hiapi/config.json`).
+    The key is stripped and validated before use: a value with an inner newline
+    would otherwise travel into a request header (and into its error message).
     """
-    key = (value or os.environ.get(ENV_API_KEY) or "").strip()
-    if not key:
-        try:
-            from . import hiapi_config
+    from . import hiapi_config  # local import: keeps the client importable alone
 
-            key = hiapi_config.stored_api_key()
-        except Exception:  # pragma: no cover - config is best effort
-            key = ""
+    try:
+        key = value or os.environ.get(ENV_API_KEY) or hiapi_config.stored_api_key()
+    except Exception:  # pragma: no cover - config is best effort
+        key = value or os.environ.get(ENV_API_KEY) or ""
+    key = (key or "").strip()
     if not key:
         raise HiAPIError(
             "No HiAPI API key. Set the HIAPI_API_KEY environment variable, or paste one into "
@@ -92,7 +93,10 @@ def resolve_api_key(value=None):
             "Create a key at https://hiapi.ai/en/dashboard/api-keys.",
             code="missing_api_key",
         )
-    return key
+    try:
+        return hiapi_config.validate_api_key(key)
+    except ValueError as exc:
+        raise HiAPIError(str(exc), code="bad_api_key_format") from None
 
 
 def resolve_base_url(value=None):
@@ -103,7 +107,17 @@ def new_idempotency_key():
     return str(uuid.uuid4())
 
 
+def _is_transient(exc):
+    """Only network hiccups are worth retrying; a malformed key never is."""
+    return isinstance(exc, HiAPIError) and exc.code == "network"
+
+
 def _short(text, limit=600):
+    """One-line error text. Every message that leaves this module goes through
+    here, and the key is redacted first so an upstream echo cannot leak it."""
+    from . import hiapi_config
+
+    text = hiapi_config.redact(text)
     text = " ".join(str(text or "").split())
     return text if len(text) <= limit else text[: limit - 3] + "..."
 
@@ -129,6 +143,15 @@ class HiAPIClient:
         kwargs["timeout"] = timeout
         try:
             return self.session.request(method, url, **kwargs)
+        except (requests.exceptions.InvalidHeader, requests.exceptions.InvalidURL) as exc:
+            # Deterministic, and requests puts the whole header value in the
+            # message: never retry it and never print it unredacted.
+            raise HiAPIError(
+                "HiAPI cannot build a valid request header from this API key. "
+                "Copy the key again from https://hiapi.ai/en/dashboard/api-keys "
+                f"({_short(exc)}).",
+                code="bad_api_key_format",
+            ) from None
         except requests.exceptions.RequestException as exc:
             raise HiAPIError(f"HiAPI request failed ({method} {path}): {_short(exc)}", code="network") from exc
 
@@ -185,7 +208,7 @@ class HiAPIClient:
                                          json=payload, headers=headers)
             except HiAPIError as exc:
                 last_error = exc
-                if attempt >= attempts:
+                if attempt >= attempts or not _is_transient(exc):
                     raise
                 sleep(BACKOFF_SECONDS * attempt)
                 continue
@@ -227,7 +250,7 @@ class HiAPIClient:
                 response = self._request("GET", TASK_PATH.format(task_id=task_id), timeout=GET_TIMEOUT_SECONDS)
             except HiAPIError as exc:
                 last_error = exc
-                if attempt >= attempts:
+                if attempt >= attempts or not _is_transient(exc):
                     raise
                 sleep(BACKOFF_SECONDS * attempt)
                 continue
@@ -264,7 +287,7 @@ class HiAPIClient:
                 break
             except HiAPIError as exc:
                 last_error = exc
-                if attempt >= attempts:
+                if attempt >= attempts or not _is_transient(exc):
                     raise
                 sleep(BACKOFF_SECONDS * attempt)
         else:  # pragma: no cover - the loop always breaks or raises
@@ -344,6 +367,8 @@ def _status_hint(status):
 
 
 def error_text(exc):
-    """A message for the ComfyUI node UI."""
-    text = str(exc) or exc.__class__.__name__
+    """A message for the ComfyUI node UI, with any API key masked."""
+    from . import hiapi_config
+
+    text = hiapi_config.redact(str(exc) or exc.__class__.__name__)
     return f"HiAPI: {text}"
